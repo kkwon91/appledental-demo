@@ -6,6 +6,7 @@
 (function () {
   'use strict';
   var w = window;
+  var d = document;
   var AA = w.AA;
   var esc = AA.esc;
   var LV = ['normal', 'mild', 'caution', 'urgent'];
@@ -138,6 +139,155 @@
         '<span class="ad-funnel__v">' + AA.num(s.v) + '<small>' + (i ? '앞 단계의 ' + AA.pct(s.v, prev) : '기준') + '</small></span></div>';
     }).join('') + '</div>';
   }
+  // ── 페이지별 스크롤(전환 개선 안의 카드) ───────────────────────────────────────────────
+  //   숫자는 운영 서버 depthStats(사이트 운영 서버 lib/depth.mjs — GrowthAX 스크롤 히트맵과 같은 규칙)가 센다. 화면은 그리기만 한다.
+  //   왼쪽 그림 = 그 페이지를 관리자 안에 줄여 띄운 것(같은 주소라 그대로 열린다) 위에 10구간 색.
+  //   PC 와 휴대폰은 문서 높이가 달라 한 그림에 섞지 않는다 — 기기를 하나 골라 그 너비로 띄운다.
+  var sx = { path: '', dev: '' };
+  var FRAME_W = { p: 1280, m: 390 };
+  AA.depth = {
+    cache: {}, state: {},
+    key: function (n) { return n + '|' + sx.path + '|' + sx.dev; },
+    get: function (n) { var c = this.cache[this.key(n)]; return c ? c.v : null; },
+    load: function (n, force) {
+      var self = this, k = self.key(n), c = self.cache[k];
+      if (!force && c && Date.now() - c.t < 60000) return;
+      if (self.state[k] === 'loading' || (!force && self.state[k] === 'error')) return;
+      self.state[k] = 'loading';
+      AA.remote.admin('depthStats', { days: n, path: sx.path, dev: sx.dev }).then(function (r) {
+        if (!r || !r.ok) throw new Error((r && r.err) || 'fail');
+        self.cache[k] = { t: Date.now(), v: r };
+        self.state[k] = 'ok';
+        if (!sx.path && r.path) { sx.path = r.path; sx.dev = r.dev; self.cache[self.key(n)] = { t: Date.now(), v: r }; }
+      }).catch(function (e) {
+        if (e && e.message === 'login') { if (AA.sessionExpired) AA.sessionExpired(); return; }
+        self.state[k] = 'error';
+      }).then(function () {
+        if (AA.route && AA.route.name === 'conversion' && AA.session.on()) AA.rerender();
+      });
+    },
+  };
+  var pctT = function (v) { return v === null || v === undefined ? '—' : v + '%'; };
+  var secT = function (ms) { return ms === null || ms === undefined ? '—' : ms >= 60000 ? Math.floor(ms / 60000) + '분 ' + Math.round((ms % 60000) / 1000) + '초' : (ms / 1000).toFixed(1) + '초'; };
+  function heatBg(h) {
+    if (h === null || h === undefined || Math.abs(h) < 0.05) return 'transparent';
+    var a = (0.1 + 0.45 * Math.abs(h)).toFixed(2);
+    return h > 0 ? 'rgba(10,120,176,' + a + ')' : 'rgba(163,52,31,' + a + ')';
+  }
+  function scrollCard(n) {
+    var title = '<div class="ad-card__head"><div><h2 class="ad-card__title">페이지별 스크롤 · 어디까지 읽고 어디서 떠나나</h2>' +
+      '<p class="ad-card__sub">페이지를 위에서 아래로 10구간으로 나눠, 그 높이까지 내려온 방문 · 거기서 멈추고 사이트를 떠난 방문 · 화면에 머문 시간을 봅니다</p></div></div>';
+    AA.depth.load(n);
+    var R = AA.depth.get(n), st = AA.depth.state[AA.depth.key(n)];
+    if (!R) {
+      return '<section class="ad-card ad-sec">' + title + (st === 'error'
+        ? '<div class="ad-note ad-note--warn"><span>' + AA.icon('warn') + '</span><span><span class="ad-note__t">스크롤 기록을 불러오지 못했습니다.</span> <button class="ad-linkbtn" type="button" data-act="sx-reload">다시 불러오기</button></span></div>'
+        : '<p class="ad-loading">스크롤 기록을 불러오는 중…</p>') + '</section>';
+    }
+    if (!R.pages.length) {
+      return '<section class="ad-card ad-sec">' + title + AA.emptyHtml('아직 스크롤 기록이 없습니다', '방문자가 페이지를 떠날 때마다 그 페이지에서 어디까지 내려왔는지가 한 건씩 쌓입니다.' + (DEMO ? ' 시안 주소에서는 쌓지 않습니다.' : '')) + '</section>';
+    }
+    var D = R.detail || { measured: 0, slices: [] };
+    var dev = R.dev === 'm' ? 'm' : 'p';
+    var pageOpts = R.pages.slice();
+    if (R.path && !pageOpts.some(function (x) { return x.p === R.path; })) pageOpts.unshift({ p: R.path, n: 0, pc: 0, m: 0 });
+    var ctl = '<div class="ad-filters"><label class="ad-field"><span class="ad-field__label">페이지</span><select class="ad-select" data-change="sx-path">' +
+      pageOpts.map(function (x) { return '<option value="' + esc(x.p) + '"' + (x.p === R.path ? ' selected' : '') + '>' + esc(AA.pageLabel(x.p)) + ' · PC ' + AA.num(x.pc) + ' · 휴대폰 ' + AA.num(x.m) + '</option>'; }).join('') + '</select></label>' +
+      '<div class="ad-field ad-field--auto"><span class="ad-field__label">기기</span><div class="ad-seg" role="group" aria-label="기기">' +
+      [['p', 'PC'], ['m', '휴대폰']].map(function (o) { return '<button class="ad-seg__b" type="button" aria-pressed="' + (dev === o[0]) + '" data-act="sx-dev" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div></div>' +
+      '<p class="ad-count" style="margin-left:auto;align-self:center">' + AA.siteLink(R.path, '이 페이지 열기') + '</p></div>';
+    if (!D.measured) {
+      return '<section class="ad-card ad-sec">' + title + ctl + AA.emptyHtml('이 기간에 ' + (dev === 'm' ? '휴대폰' : 'PC') + '으로 이 페이지를 본 기록이 없습니다', '다른 기기나 다른 페이지를 골라 보세요.') + '</section>';
+    }
+    var S = D.slices;
+    var cliffI = D.cliff ? D.cliff.slice : -1;
+    var kpis = '<div class="ad-sx-kpis">' +
+      '<p><b>' + AA.num(D.measured) + '회</b><span>측정한 방문</span></p>' +
+      '<p><b>' + pctT(D.end) + '</b><span>맨 아래(90~100%)까지 내려옴</span></p>' +
+      '<p><b>' + pctT(D.leftSite) + '</b><span>이 페이지를 마지막으로 사이트를 떠남</span></p>' +
+      '<p><b>' + secT(D.activeAvgMs) + '</b><span>평균 화면에 띄워 둔 시간</span></p></div>';
+    var say;
+    if (D.few) say = '<div class="ad-note ad-note--example"><span class="ad-dot" aria-hidden="true"></span><span>측정한 방문이 ' + AA.num(D.measured) + '회입니다. ' + AA.num(R.minVisits) + '회가 되기 전에는 참고로만 보세요 — 가장 많이 떠나는 높이를 짚지 않습니다.</span></div>';
+    else if (D.cliff) say = '<div class="ad-note ad-note--warn"><span>' + AA.icon('warn') + '</span><span><span class="ad-note__t">' + S[cliffI].from + '~' + S[cliffI].to + '% 높이에서 멈추고 사이트를 떠난 방문이 ' + D.cliff.leavePct + '%입니다.</span> 이 페이지 다른 높이의 가운데값(' + D.cliff.median + '%)의 두 배를 넘습니다. 그 높이의 내용: <b data-sx-label="' + cliffI + '">—</b></span></div>';
+    else say = '<p class="ad-field__hint">다른 높이보다 두 배 넘게 떠나는 곳은 없습니다.</p>';
+    var bands = S.map(function (s, i) {
+      return '<div class="ad-sx-band" style="top:' + (i * 10) + '%;height:10%;background:' + heatBg(s.heat) + '"><span>' + s.from + '%</span></div>';
+    }).join('');
+    var view = '<div class="ad-sx-view" data-sx-view><div class="ad-sx-page" data-sx-page>' +
+      '<iframe data-sx-frame data-w="' + FRAME_W[dev] + '" src="' + esc(AA.siteHref(R.path)) + '" title="' + esc(AA.pageLabel(R.path)) + ' 미리보기" tabindex="-1" aria-hidden="true" style="width:' + FRAME_W[dev] + 'px"></iframe>' +
+      '<div class="ad-sx-bands" aria-hidden="true">' + bands + '</div></div><p class="ad-sx-offmsg">미리보기를 열지 못했습니다. 높이별 숫자는 표로 보세요.</p></div>' +
+      '<p class="ad-sx-legend"><span><i style="background:rgba(10,120,176,.5)"></i>오래 머문 곳</span><span><i style="background:rgba(163,52,31,.5)"></i>멈추고 떠난 곳</span><span>이 페이지 안에서 견준 색</span></p>';
+    var table = '<div class="ad-table-wrap"><table class="ad-table ad-sx-table"><caption class="ad-sr">' + esc(AA.pageLabel(R.path)) + ' 높이별 스크롤</caption><thead><tr>' +
+      '<th scope="col">높이</th><th scope="col">이 높이의 내용</th><th scope="col" class="num">도달</th><th scope="col" class="num">멈추고 떠남</th><th scope="col" class="num">다른 페이지로</th><th scope="col" class="num">머문 시간</th></tr></thead><tbody>' +
+      S.map(function (s, i) {
+        return '<tr' + (i === cliffI ? ' class="is-cliff"' : '') + '><th scope="row"><i class="ad-sx-sw" style="background:' + heatBg(s.heat) + '"></i>' + s.from + '~' + s.to + '%</th>' +
+          '<td class="ad-sx-what" data-sx-label="' + i + '">—</td><td class="num">' + pctT(s.reachPct) + '</td>' +
+          '<td class="num">' + (i === S.length - 1 ? '<span title="맨 아래에서 멈춘 건 끝까지 본 것이라 떠남으로 세지 않습니다">끝까지 봄</span>' : pctT(s.leavePct)) + '</td>' +
+          '<td class="num">' + (i === S.length - 1 ? '—' : pctT(s.movePct)) + '</td><td class="num">' + secT(s.avgDwellMs) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<p class="ad-field__hint" style="margin-top:10px">도달 = 그 높이까지 화면 아래 끝이 내려온 방문 · 멈추고 떠남 = 더 내려가지 않고 그대로 사이트를 나간 방문 · 다른 페이지로 = 더 내려가지 않고 메뉴·버튼으로 다른 페이지를 연 방문 · 머문 시간 = 그 높이가 화면에 보인 평균 시간(그 높이까지 온 방문 기준)</p>';
+    return '<section class="ad-card ad-sec">' + title + ctl + kpis + say +
+      '<div class="ad-sx ad-sx--' + dev + '"><div>' + view + '</div><div>' + table + '</div></div></section>';
+  }
+  // 미리보기 맞추기: 페이지를 기기 너비로 띄우고, 문서 높이 전체가 보이게 늘린 뒤 칸 너비에 맞춰 줄인다.
+  //   첫 화면 높이는 홈페이지 CSS 가 clamp(…, 820px) 로 막아 두어 틀을 늘려도 커지지 않는다. 사진이 늦게 들어오면 다시 잰다.
+  function sxFit(f) {
+    var box = f.parentNode, view = box && box.parentNode;
+    if (!box || !view || !d.body.contains(f)) return;
+    var doc = null;
+    try { doc = f.contentDocument; } catch (e) { doc = null; }
+    if (!doc || !doc.documentElement || !doc.body) { view.classList.add('is-off'); return; }
+    var W = +f.getAttribute('data-w') || 1280;
+    var H = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight);
+    var s = box.clientWidth / W;
+    if (H !== f._sxH || s !== f._sxS) {
+      f._sxH = H; f._sxS = s;
+      f.style.height = H + 'px';
+      f.style.transform = 'scale(' + s + ')';
+      box.style.height = Math.round(H * s) + 'px';
+    }
+    sxLabels(doc, H);
+    // 사진·글꼴이 늦게 들어와 페이지가 길어지면 다시 잰다(높이가 바뀔 때만 — 틀 높이는 페이지 높이를 바꾸지 않는다)
+    var RO = doc.defaultView && doc.defaultView.ResizeObserver;
+    if (RO && !f._sxRO) {
+      var t = 0;
+      f._sxRO = new RO(function () { clearTimeout(t); t = setTimeout(function () { sxFit(f); }, 250); });
+      f._sxRO.observe(doc.body);
+      // 미리보기 틀 안에서는 '화면에 가까워지면 불러오기' 사진이 끝내 안 들어온다 — 바로 불러오게 바꿔 실제 페이지 길이·모습으로 맞춘다
+      Array.prototype.forEach.call(doc.querySelectorAll('img[loading="lazy"]'), function (im) { im.loading = 'eager'; });
+    }
+  }
+  function sxLabels(doc, H) {
+    var home = (sx.path || '/') === '/';
+    var homeL = {};
+    ((AA.seed.home || {}).sections || []).forEach(function (s) { homeL[s.id] = s.label; });
+    var root = doc.querySelector('main') || doc.body;
+    var nodes = root.querySelectorAll(home ? '[data-fb-section]' : 'h1, h2');
+    var y0 = doc.defaultView ? doc.defaultView.pageYOffset || 0 : 0;
+    var items = [];
+    Array.prototype.forEach.call(nodes, function (el) {
+      var r = el.getBoundingClientRect();
+      if (!r.height) return;
+      var t = home ? homeL[el.getAttribute('data-fb-section')] || el.getAttribute('data-fb-section') : el.textContent;
+      t = String(t || '').replace(/\s+/g, ' ').trim();
+      if (t) items.push({ top: r.top + y0, t: t.length > 26 ? t.slice(0, 25) + '…' : t });
+    });
+    items.sort(function (a, b) { return a.top - b.top; });
+    Array.prototype.forEach.call(d.querySelectorAll('[data-sx-label]'), function (cell) {
+      var i = +cell.getAttribute('data-sx-label'), a = H * i / 10, b = H * (i + 1) / 10;
+      var inside = items.filter(function (x) { return x.top >= a && x.top < b; }).map(function (x) { return x.t; });
+      var before = items.filter(function (x) { return x.top < a; }).pop();
+      cell.textContent = inside.length ? inside.slice(0, 2).join(' · ') + (inside.length > 2 ? ' 외' : '') : before ? before.t + ' (이어서)' : '—';
+    });
+  }
+  d.addEventListener('load', function (e) {
+    var f = e.target;
+    if (!f || !f.matches || !f.matches('iframe[data-sx-frame]')) return;
+    sxFit(f);
+    setTimeout(function () { sxFit(f); }, 1500);
+    setTimeout(function () { sxFit(f); }, 4000);
+  }, true);
+
   AA.views.conversion = {
     render: function () {
       var n = cu.n;
@@ -187,6 +337,7 @@
         '<p class="ad-field__hint" style="margin-top:10px">막대 = 앞 단계에서 넘어온 비율 · 방문 대비 신청 ' + AA.pct(t.done, t.visits, 2) + '</p></section>' +
         '<section class="ad-card"><div class="ad-card__head"><div><h2 class="ad-card__title">상담 시도 경로</h2><p class="ad-card__sub">누른 횟수</p></div></div>' +
         AA.chart.html({ type: 'hbars', data: channels, unit: '회', rowH: 32, ariaLabel: '상담 시도 경로별 횟수' }) + AA.chart.table('상담 시도 경로', ['경로', '횟수'], channels.map(function (x) { return [x.label, x.value + '회']; }), [1]) + '</section></div></div>' +
+        scrollCard(n) +
         '<div class="ad-grid ad-grid--2 ad-sec"><section class="ad-card"><div class="ad-card__head"><div><h2 class="ad-card__title">하루 방문</h2><p class="ad-card__sub">막대에 마우스를 올리거나 화살표 키로 그날의 숫자를 봅니다</p></div></div>' +
         AA.chart.html({ type: 'columns', data: rows.map(function (x) { return { label: AA.fmt.short(x.date), value: x.visits, tip: [AA.fmt.date(x.date), '방문 ' + AA.num(x.visits) + '회', '신청서 봄 ' + x.open + ' · 신청 ' + x.done] }; }), hot: 'last', unit: '회', height: 200, ariaLabel: '하루 방문 수' }) +
         AA.chart.table('하루 방문', ['날짜', '방문', '신청서 봄', '쓰기 시작', '신청', '전화', '네이버', '카카오'], rows.map(function (x) { return [AA.fmt.date(x.date), AA.num(x.visits), x.open, x.fstart, x.done, x.call, x.naver, x.kakao]; }), [1, 2, 3, 4, 5, 6, 7]) + '</section>' +
@@ -196,6 +347,9 @@
     on: {
       'cv-n': function (el) { cu.n = +el.getAttribute('data-v') || 30; AA.rerender(); },
       'cv-reload': function () { AA.stats.load(cu.n, true); AA.rerender(); },
+      'sx-path': function (el) { sx.path = el.value || ''; sx.dev = ''; AA.rerender(); },
+      'sx-dev': function (el) { sx.dev = el.getAttribute('data-v') === 'm' ? 'm' : 'p'; AA.rerender(); },
+      'sx-reload': function () { AA.depth.load(cu.n, true); AA.rerender(); },
     },
   };
 })();
