@@ -96,7 +96,7 @@
         kpi('시작', AA.num(starts), '회', '불편한 곳과 연령대를 고른 횟수') +
         kpi('완료', AA.num(completes), '회', '완료율 ' + AA.pct(completes, starts)) +
         kpi('상담 신청으로 이어짐', AA.num(leads.length), '건', '결과를 신청서에 담아 보낸 신청' + (urgentLeads ? ' · 진료 권장 ' + urgentLeads + '건' : '')) +
-        kpi('‘기다리지 마세요’ 증상', AA.num(redTotal), '회', '하나라도 고르면 결과가 ‘진료 권장’') + '</div>';
+        kpi('바로 진료가 필요한 증상', AA.num(redTotal), '회', '하나라도 고르면 결과가 ‘진료 권장’') + '</div>';
       if (!starts && !completes) {
         return html + emptyCard('자가진단 기록', '아직 기록이 없습니다', DEMO ? '실제 주소로 옮긴 뒤 방문자가 자가진단을 시작하면 여기에 하루 완료 수·결과 단계·불편한 곳별 결과가 그려집니다.' : '방문자가 자가진단을 시작하면 여기에 하루 완료 수·결과 단계·불편한 곳별 결과가 그려집니다.');
       }
@@ -114,8 +114,8 @@
         AA.chart.table('불편한 곳별 결과', ['불편한 곳', '정상 범위', '경미', '주의', '진료 권장', '합계'], areas.map(function (a) { return [a.label].concat(a.parts.map(function (v) { return v + '회'; })).concat([AA.sum(a.parts) + '회']); }), [1, 2, 3, 4, 5]) + '</section>' +
         '<div class="ad-grid ad-grid--even ad-sec"><section class="ad-card"><div class="ad-card__head"><h2 class="ad-card__title">연령대</h2></div>' +
         AA.chart.html({ type: 'hbars', data: ages, unit: '회', ariaLabel: '연령대별 자가진단 완료' }) + AA.chart.table('연령대', ['연령대', '완료'], ages.map(function (x) { return [x.label, x.value + '회']; }), [1]) + '</section>' +
-        '<section class="ad-card"><div class="ad-card__head"><div><h2 class="ad-card__title">‘기다리지 마세요’ 증상</h2><p class="ad-card__sub">고른 사람에게는 점수와 상관없이 증상에 맞는 연락 안내가 먼저 보입니다</p></div></div>' +
-        (redTotal ? AA.chart.html({ type: 'hbars', data: reds, unit: '회', ariaLabel: '기다리지 마세요 증상 선택 횟수' }) + AA.chart.table('기다리지 마세요 증상', ['증상', '선택'], reds.map(function (x) { return [x.label, x.value + '회']; }), [1]) : AA.emptyHtml('이 기간에 고른 증상이 없습니다')) + '</section></div>' +
+        '<section class="ad-card"><div class="ad-card__head"><div><h2 class="ad-card__title">바로 진료가 필요한 증상</h2><p class="ad-card__sub">고른 사람에게는 점수와 상관없이 증상에 맞는 연락 안내가 먼저 보입니다</p></div></div>' +
+        (redTotal ? AA.chart.html({ type: 'hbars', data: reds, unit: '회', ariaLabel: '바로 진료가 필요한 증상 선택 횟수' }) + AA.chart.table('바로 진료가 필요한 증상', ['증상', '선택'], reds.map(function (x) { return [x.label, x.value + '회']; }), [1]) : AA.emptyHtml('이 기간에 고른 증상이 없습니다')) + '</section></div>' +
         '<p class="ad-field__hint ad-sec">' + esc(S.reviewNote || '') + (S.reviewNote ? ' · ' : '') + '이 자가진단은 진단이 아닙니다. 문항·채점은 의료진 검수 뒤 바뀔 수 있습니다.</p>';
     },
     on: {
