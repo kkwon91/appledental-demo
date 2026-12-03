@@ -1,7 +1,7 @@
 {
- "build": "5b97031182eb",
- "source": "f80fa2a",
+ "build": "787a4672c8fb",
+ "source": "cccaf8c",
  "sourceDirty": false,
- "deployedAt": "2026-12-03T01:14:19.106Z",
+ "deployedAt": "2026-12-03T01:47:37.179Z",
  "note": "데모 배포 표시(tools/deploy.mjs) — node tools/deploy.mjs --status 가 docs/ 와 견준다"
 }
