@@ -38,7 +38,7 @@
       var q = pu.q.trim();
       var shown = cats.filter(function (c) { return !pu.cat || c.id === pu.cat; });
       var nItems = AA.sum(cats, function (c) { return c.items.length; });
-      return AA.head({ no: AA.no('pricing'), eyebrow: '사이트 설정', title: '비급여 진료비',
+      return AA.head({ no: AA.no('pricing'), eyebrow: '홈페이지 설정', title: '비급여 진료비',
         lead: '건강보험이 적용되지 않는 진료의 정가 표입니다. 비급여 진료비는 환자가 쉽게 볼 수 있게 공개해야 하며(의료법 제45조), 할인·행사 가격은 싣지 않습니다.' }) +
         '<p class="ad-note ad-note--warn" style="margin-bottom:8px"><span>' + icon('warn') + '</span><span><span class="ad-note__t">병원 확인 중</span> ' + esc(P.unitNote || '') + ' · ' + esc(P.basis || '') + '</span></p>' +
         AA.pubNote('pricing') +
@@ -135,7 +135,7 @@
         return '<li class="' + (isPast ? 'is-past' : '') + '"><span class="ad-special__d">' + esc(AA.fmt.dot(s.date)) + '(' + AA.DOW[AA.dowOf(s.date)] + ')</span><span>' + (s.type === 'closed' ? '<span class="ad-badge ad-badge--new">휴진</span> ' : '<span class="ad-badge ad-badge--contacted">' + esc(AA.korTime(s.o, true) + '~' + AA.korTime(s.c, true)) + '</span> ') + esc(s.label || '') + (s.from ? ' <span class="t-cell-sm">· ' + esc(s.from) + '</span>' : '') + '</span>' +
           '<button class="ad-ibtn" type="button" data-act="hr-sp-del" data-i="' + i + '" aria-label="' + esc(s.date + ' 일정 지우기') + '">' + icon('trash') + '</button></li>';
       };
-      return AA.head({ no: AA.no('hours'), eyebrow: '사이트 설정', title: '진료시간·휴진',
+      return AA.head({ no: AA.no('hours'), eyebrow: '홈페이지 설정', title: '진료시간·휴진',
         lead: '요일별 진료시간과 휴진·특별 진료일을 정합니다. 저장하면 홈페이지에 바로 반영됩니다(헤더의 ‘지금 진료 중’, 띠배너, 진료시간 그래프와 요일별 표, 점심시간, 푸터 진료시간). 본문 문장에 적힌 진료시간은 운영 담당자가 이어서 고칩니다.',
         actions: '<a class="ad-btn ad-btn--line ad-btn--sm" href="../visit/" target="_blank" rel="noopener">사이트에서 확인<span class="ad-sr"> (새 창)</span></a>' }) +
         (stored ? '<p class="ad-note ad-note--ok" style="margin-bottom:14px"><span>' + icon('check') + '</span><span>관리자에서 정한 진료시간을 사이트에 쓰고 있습니다(' + esc(AA.fmt.dt(stored.updatedAt || new Date().toISOString())) + ' 저장).</span></p>' : '') +
@@ -234,7 +234,7 @@
       var upcoming = (AA.hours.get().special || []).filter(function (s) { return s.date >= AA.kst().ymd; }).sort(function (a, b) { return a.date.localeCompare(b.date); })[0];
       if (upcoming) tpl.unshift(['다가오는 일정', AA.fmt.date(upcoming.date) + ' ' + (upcoming.type === 'closed' ? (upcoming.label ? upcoming.label + ' ' : '') + '휴진합니다' : AA.korTime(upcoming.o) + '~' + AA.korTime(upcoming.c) + ' 진료합니다')]);
       var len = AA.textLen(n.text);
-      return AA.head({ no: AA.no('notice'), eyebrow: '사이트 설정', title: '공지 띠배너',
+      return AA.head({ no: AA.no('notice'), eyebrow: '홈페이지 설정', title: '공지 띠배너',
         lead: '모든 페이지 맨 위의 어두운 띠에 들어가는 공지입니다. 명절 휴진·진료시간 변경처럼 모든 방문자가 알아야 할 것만 짧게 씁니다. 저장하면 홈페이지에 바로 보입니다.',
         actions: '<a class="ad-btn ad-btn--line ad-btn--sm" href="../" target="_blank" rel="noopener">사이트에서 확인<span class="ad-sr"> (새 창)</span></a>' }) +
         (stored ? '<p class="ad-note ad-note--ok" style="margin-bottom:14px"><span>' + icon('check') + '</span><span>공지 띠배너를 사이트에 쓰고 있습니다.</span></p>' : '') +
@@ -308,10 +308,10 @@
       var label = {};
       (Hm.sections || []).forEach(function (s) { label[s.id] = s.label; });
       var H = AA.seed.hospital;
-      return AA.head({ no: AA.no('main'), eyebrow: '사이트 설정', title: '메인 화면',
+      return AA.head({ no: AA.no('main'), eyebrow: '홈페이지 설정', title: '메인 화면',
         lead: '홈 첫 화면 사진과 구간 순서·보이기를 정합니다.',
         actions: '<a class="ad-btn ad-btn--line ad-btn--sm" href="../" target="_blank" rel="noopener">홈 보기<span class="ad-sr"> (새 창)</span></a>' }) +
-        AA.pubNote('main', '홈은 구간마다 손으로 맞춘 페이지라, 사진·구간 순서·팝업은 운영 담당자가 화면을 확인하면서 반영합니다.') +
+        AA.pubNote('main', '홈은 구간마다 손으로 맞춘 페이지라, 사진·구간 순서는 운영 담당자가 화면을 확인하면서 반영합니다.') +
         '<div class="ad-grid ad-grid--even ad-sec"><section class="ad-card"><h2 class="ad-card__title" style="margin-bottom:12px">첫 화면 미리보기</h2>' +
         '<div class="ad-hero-pv">' + (cur.file ? '<img src="../' + esc(cur.file) + '" alt="' + esc(cur.alt || cur.caption || '') + '">' : '') + '<div class="ad-hero-pv__panel"><p class="ad-hero-pv__t">' + esc(H.name) + '<br>' + esc(H.founded) + '년부터, 부천에서<br>진료해 왔습니다</p></div></div>' +
         '<p class="ad-field__hint" style="margin-top:8px">사진 설명: ' + esc(cur.caption || '') + '. 제목과 첫 문단은 병원 데이터(개원 연도·진료과·의료진 수·야간진료)에서 자동으로 만듭니다.</p></section>' +
@@ -325,22 +325,17 @@
             (first ? '<span class="muted" style="font-size:var(--fs-xs)">늘 맨 위</span><span></span>' : AA.switchHtml({ label: s.show ? '보임' : '숨김', checked: s.show, change: 'mn-show', data: ' data-i="' + i + '" aria-label="' + esc((label[s.id] || s.id) + ' 보이기') + '"' }) +
               '<span class="ad-mini-btns"><button class="ad-ibtn" type="button" data-act="mn-move" data-i="' + i + '" data-dir="-1"' + (i > 1 ? '' : ' disabled') + ' aria-label="' + esc(label[s.id]) + ' 위로">' + icon('up') + '</button><button class="ad-ibtn" type="button" data-act="mn-move" data-i="' + i + '" data-dir="1"' + (i < m.sections.length - 1 ? '' : ' disabled') + ' aria-label="' + esc(label[s.id]) + ' 아래로">' + icon('down') + '</button></span>') + '</li>';
         }).join('') + '</ol><p class="ad-field__hint" style="margin-top:10px">구간 이름표(code)는 그로스메이트 구간 분석에 그대로 쓰입니다. 숨긴 구간은 도달 통계에서도 빠집니다.</p></section>' +
-        '<section class="ad-card"><h2 class="ad-card__title" style="margin-bottom:10px">알림 팝업 <span class="muted" style="font-family:var(--sans);font-size:14px;font-weight:500">선택</span></h2><div class="ad-form">' +
-        AA.switchHtml({ label: '홈에 알림 팝업 띄우기', checked: m.popup.enabled, change: 'mn-pop-on' }) +
-        '<label class="ad-field"><span class="ad-field__label">제목</span><input class="ad-input" value="' + esc(m.popup.title) + '" data-input="mn-pop" data-k="title"' + (m.popup.enabled ? '' : ' disabled') + '></label>' +
-        '<label class="ad-field"><span class="ad-field__label">내용</span><textarea class="ad-textarea" rows="3" data-input="mn-pop" data-k="text"' + (m.popup.enabled ? '' : ' disabled') + '>' + esc(m.popup.text) + '</textarea></label>' +
-        '<div id="mn-rules">' + AA.rules.report(m.popup.title + '\n' + m.popup.text) + '</div>' +
-        '<p class="ad-field__hint">팝업은 첫 화면을 가려 이탈이 늘 수 있어 꼭 필요할 때만 씁니다. 대부분은 공지 띠배너로 충분합니다. 팝업 글자는 그림이 아닌 글자로만 넣습니다.</p></div></section></div>' +
+        '<section class="ad-card"><h2 class="ad-card__title" style="margin-bottom:10px">알림 팝업</h2>' +
+        '<p>팝업은 <a class="ad-linkbtn" href="#/popup">팝업</a> 메뉴에서 등록합니다. 저장하면 홈페이지에 바로 반영되고, 첫 화면을 가리지 않도록 구석의 작은 카드로 뜹니다.</p>' +
+        (m.popup && m.popup.enabled && (m.popup.title || m.popup.text) ? '<p class="ad-note ad-note--warn" style="margin-top:10px"><span>' + icon('warn') + '</span><span>예전 방식으로 저장한 팝업(‘' + esc(m.popup.title || m.popup.text) + '’)이 남아 있습니다. 팝업 메뉴에서 새로 등록해 주세요 — 이 값은 홈페이지에 나가지 않습니다.</span></p>' : '') +
+        '</section></div>' +
         '<div class="ad-savebar"><p class="ad-savebar__msg" id="mn-msg">바뀐 내용 없음</p><button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" data-act="mn-reset">' + icon('undo') + '처음 구성으로</button><button class="ad-btn ad-btn--ink" type="button" data-act="mn-save">저장</button></div>';
     },
     on: {
       'mn-hero': function (el) { mu.work.hero = el.value; mnDirty(); AA.rerender(); },
       'mn-show': function (el) { mu.work.sections[+el.getAttribute('data-i')].show = el.checked; mnDirty(); AA.rerender(); },
       'mn-move': function (el) { var i = +el.getAttribute('data-i'); var j = i + (+el.getAttribute('data-dir')); var s = mu.work.sections; if (j < 1 || j >= s.length) return; s.splice(j, 0, s.splice(i, 1)[0]); mnDirty(); AA.rerender(); var b = d.querySelector('[data-act="mn-move"][data-i="' + j + '"][data-dir="' + el.getAttribute('data-dir') + '"]'); if (b && !b.disabled) b.focus(); },
-      'mn-pop-on': function (el) { mu.work.popup.enabled = el.checked; mnDirty(); AA.rerender(); },
-      'mn-pop': function (el) { mu.work.popup[el.getAttribute('data-k')] = el.value; mnDirty(); var r = d.getElementById('mn-rules'); if (r) r.innerHTML = AA.rules.report(mu.work.popup.title + '\n' + mu.work.popup.text); },
       'mn-save': function () {
-        if (AA.rules.count(mu.work.popup.title + '\n' + mu.work.popup.text)) { AA.toast('팝업 문구의 금칙어를 고친 뒤 저장할 수 있습니다'); return; }
         AA.store.set(AA.KEYS.main, Object.assign({}, mu.work, { updatedAt: new Date().toISOString() })); mu.dirty = false; AA.toast('메인 화면 구성을 저장했습니다'); AA.rerender();
       },
       'mn-reset': function () { AA.store.del(AA.KEYS.main); mu.work = null; mu.dirty = false; AA.toast('처음 구성으로 되돌렸습니다'); AA.rerender(); },
@@ -405,7 +400,7 @@
         openingHoursSpecification: groups.map(function (g) { return { '@type': 'OpeningHoursSpecification', dayOfWeek: g.days.map(function (n) { return ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][n]; }), opens: g.o, closes: g.c }; }),
         sameAs: [info.naverPlace, info.kakaoChannel, info.blog, info.youtube].filter(Boolean) };
       var field = function (k, label, full) { return '<label class="ad-field"' + (full ? ' style="grid-column:1/-1"' : '') + '><span class="ad-field__label">' + esc(label) + '</span><input class="ad-input" value="' + esc(info[k]) + '" data-input="hp-f" data-k="' + k + '"></label>'; };
-      return AA.head({ no: AA.no('hospital'), eyebrow: '사이트 설정', title: '병원 정보',
+      return AA.head({ no: AA.no('hospital'), eyebrow: '홈페이지 설정', title: '병원 정보',
         lead: '푸터·병원소개·진료시간 페이지와 AI가 읽는 구조화 데이터에 들어가는 병원 기본 정보입니다. 네이버 플레이스와 글자가 다르면 AI 답변이 서로 다른 병원처럼 다룰 수 있어 함께 점검합니다.' }) +
         AA.pubNote('hospital', '네이버 플레이스 칸은 글자 비교용이라 홈페이지에 나가지 않습니다.') +
         '<section class="ad-card ad-sec" aria-labelledby="nap-t"><div class="ad-card__head"><div><h2 class="ad-card__title" id="nap-t">네이버 플레이스와 글자 일치 점검</h2><p class="ad-card__sub">상호명·전화·주소·영업시간을 한 글자까지 맞추면 AI 답변과 지도 검색이 같은 병원으로 묶습니다</p></div>' +

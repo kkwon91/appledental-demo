@@ -51,6 +51,7 @@
       selfcheckResult: String(r.selfcheck || '').slice(0, 2000), source: String(r.src || ''), page: String(r.page || ''),
       referrer: String(r.ref || ''), utm: r.utm && typeof r.utm === 'object' ? r.utm : {}, adConsent: !!r.mkt,
       status: ST_IN[r.status] || 'new', memo: String(r.memo || ''),
+      notes: Array.isArray(r.notes) ? r.notes.slice(-50) : [], // 통화 기록(서버 inquiry_notes, 오래된 순)
     };
   }
   /** 글 t 에서 가장 먼저 나오는 항목(list 가운데 name(x) 가 글에 든 것) — 같은 자리에서 시작하면 더 긴 이름
@@ -74,6 +75,13 @@
   }
   AA.leads = {
     STATUS: STATUS,
+    NOTE_KIND: { call: '통화함', missed: '부재중', recall: '다시 연락', booked: '예약 완료', memo: '메모' },
+    /** 가장 최근 통화 기록 */
+    lastNote: function (l) { var n = l && l.notes; return n && n.length ? n[n.length - 1] : null; },
+    /** 다시 연락할 날 = 가장 최근 통화 기록에 적은 날(그 뒤 기록이 날을 비우면 없음) */
+    next: function (l) { var n = this.lastNote(l); return n && /^\d{4}-\d{2}-\d{2}$/.test(n.next || '') ? n.next : ''; },
+    /** 다시 연락할 날이 오늘이거나 지났고, 아직 끝나지 않은 신청 */
+    recallDue: function (l) { var nx = this.next(l); return !!nx && nx <= AA.kst().ymd && (l.status === 'new' || l.status === 'contacted'); },
     cache: [],        // 서버에서 읽어 온 신청(화면용)
     state: 'idle',    // idle | loading | ok | error
     loadedAt: 0,
@@ -98,7 +106,7 @@
       }).then(function (ok) {
         if (!AA.session.on()) return ok;
         AA.refreshBadges();
-        var on = AA.route && (AA.route.name === 'dashboard' || AA.route.name === 'leads');
+        var on = AA.route && /^(dashboard|leads|promo|selfcheck|changes)$/.test(AA.route.name);
         if (on && !AA.drawer.el && !d.querySelector('.ad-dialog')) {
           var typing = d.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(d.activeElement.tagName) && d.activeElement.type !== 'checkbox';
           if (!quiet || !typing) AA.rerender();
@@ -158,7 +166,7 @@
       return { area: area ? area.label : '', areaId: area ? area.id : '', level: lv ? lv.id : '', levelLabel: lv ? lv.label : '', age: age ? age.label : '', text: t };
     },
   };
-  AA.badges.leads = function () { return AA.leads.all().filter(function (l) { return l.status === 'new'; }).length; };
+  AA.badges.leads = function () { return AA.leads.all().filter(function (l) { return l.status === 'new' || AA.leads.recallDue(l); }).length; };
   AA.actions['lead-reload'] = function () { AA.leads.load().then(function (ok) { if (ok) AA.toast('상담 신청을 새로 불러왔습니다'); }); };
   function statusBadge(s) {
     var ic = s === 'done' ? icon('check') : '';
@@ -256,8 +264,10 @@
     },
   };
 
+
   // ════════════════════════════════════════════════════════════════════════
-  // 대시보드 — 실제 기록만(상담 신청 = 서버, 병원 확인 = 홈페이지를 만들며 모은 확인 주제)
+  // 대시보드 — 처리할 일 먼저(기간과 상관없이 전부), 그 아래 기간 선택 바(기본 7일)로 숫자를 본다.
+  //   실제 기록만: 상담 신청 = 서버, 자가진단 = 서버 방문 기록 요약, 병원 확인 = 홈페이지를 만들며 모은 확인 주제
   // ════════════════════════════════════════════════════════════════════════
   function dayCounts(list, n, pick) {
     var out = [];
@@ -268,125 +278,214 @@
     return out;
   }
   AA.dayCounts = dayCounts;
+  /** 기간: today · yday · 7 · 30 · 90 · all → { from, to(포함, ymd), days(통계 요청 기간), label } */
+  var PERIODS = [['today', '오늘'], ['yday', '어제'], ['7', '7일'], ['30', '30일'], ['90', '90일'], ['all', '전체']];
+  AA.PERIODS = PERIODS;
+  AA.period = function (p) {
+    var R = AA.REF;
+    if (p === 'today') return { from: R, to: R, days: 1, label: '오늘', n: 1 };
+    if (p === 'yday') { var y = AA.addDays(R, -1); return { from: y, to: y, days: 2, label: '어제', n: 1 }; }
+    if (p === 'all') return { from: '0000-00-00', to: '9999-12-31', days: 180, label: '전체', n: 0 };
+    var n = +p || 7;
+    return { from: AA.addDays(R, -(n - 1)), to: '9999-12-31', days: n, label: '최근 ' + n + '일', n: n };
+  };
+  /** 직전 같은 길이 기간(비교용) — 전체는 없음 */
+  function prevPeriod(p) {
+    var P = AA.period(p);
+    if (p === 'all') return null;
+    if (p === 'today' || p === 'yday') { var x = AA.addDays(P.from, -1); return { from: x, to: x, label: p === 'today' ? '어제' : '그제' }; }
+    return { from: AA.addDays(P.from, -P.n), to: AA.addDays(P.from, -1), label: '직전 ' + P.n + '일' };
+  }
+  function inRange(t, r) { var y = AA.ymdOf(t); return y >= r.from && y <= r.to; }
+  AA.inRange = inRange;
+  function rangeText(p) {
+    var P = AA.period(p);
+    if (p === 'all') return '기록 전체';
+    if (P.from === AA.REF || p === 'today' || p === 'yday') return AA.fmt.date(P.from);
+    return AA.fmt.dot(P.from) + ' ~ ' + AA.fmt.dot(AA.REF);
+  }
+  AA.periodBar = function (act, cur) {
+    return '<div class="ad-filters ad-period"><div class="ad-field ad-field--auto"><span class="ad-field__label" id="' + esc(act) + '-l">기간</span><div class="ad-seg" role="group" aria-labelledby="' + esc(act) + '-l">' +
+      PERIODS.map(function (x) { return '<button class="ad-seg__b" type="button" aria-pressed="' + (cur === x[0]) + '" data-act="' + esc(act) + '" data-v="' + x[0] + '">' + esc(x[1]) + '</button>'; }).join('') +
+      '</div></div><p class="ad-count ad-period__range">' + esc(rangeText(cur)) + '</p></div>';
+  };
+  var dash = { p: '7' };
+  var HOUR = 3600000;
+  function waitHours(l) { return (Date.now() - Date.parse(l.createdAt)) / HOUR; }
+  function tile(o) {
+    var tag = o.act ? 'button' : 'a';
+    var attr = o.act ? ' type="button" data-act="' + o.act + '"' : ' href="' + o.href + '"';
+    return '<' + tag + ' class="ad-due' + (o.alert && o.n ? ' is-alert' : '') + (o.n ? '' : ' is-zero') + '"' + attr + '><span class="ad-due__k">' + esc(o.k) + '</span>' +
+      '<span class="ad-due__n">' + o.n + '<small>' + esc(o.unit || '건') + '</small></span><span class="ad-due__s">' + esc(o.s) + '</span></' + tag + '>';
+  }
   AA.views.dashboard = {
     render: function () {
       var S = AA.seed;
       var H = S.hospital;
       var leads = AA.leads.all();
-      var real = leads.filter(function (l) { return l.status !== 'spam' && !l.test; }); // 통계는 스팸·시험 신청을 뺀다
+      var now = AA.kst();
+      var st = AA.hours.status();
+      // ── 처리할 일(기간과 상관없이) ──
       var waiting = leads.filter(function (l) { return l.status === 'new'; }).sort(function (a, b) { return Date.parse(a.createdAt) - Date.parse(b.createdAt); });
-      var week = real.filter(function (l) { return AA.inLast(l.createdAt, 7); });
-      var prev = real.filter(function (l) { return AA.inPrev(l.createdAt, 7); });
-      var delta = week.length - prev.length;
-      var month = real.filter(function (l) { return AA.inLast(l.createdAt, 30); });
-      var aiLeads = month.filter(function (l) { return AA.leads.from(l).ai; }).length;
-      var scLeads = month.filter(function (l) { return !!l.selfcheckResult; });
-      var scUrgent = scLeads.filter(function (l) { var sc = AA.leads.sc(l.selfcheckResult); return sc && sc.level === 'urgent'; }).length;
+      var old = waiting.filter(function (l) { return waitHours(l) >= 24; });
+      var recall = leads.filter(function (l) { return AA.leads.recallDue(l); }).sort(function (a, b) { return String(AA.leads.next(a)).localeCompare(String(AA.leads.next(b))); });
+      var pend = AA.sync && AA.sync.loaded ? AA.sync.pending() : [];
       var checks = AA.checks.list();
       var openChecks = checks.filter(function (c) { return c.status !== 'applied'; });
-      var st = AA.hours.status();
-      var now = AA.kst();
-
-      var days30 = dayCounts(real, 30, function (l) { return l.createdAt; });
-      var spark14 = days30.slice(-14).map(function (x) { return x.n; });
-
-      var kpi = '<div class="ad-grid ad-grid--kpi">' +
-        '<a class="ad-kpi ad-kpi--lead" href="#/leads?status=new"><p class="ad-kpi__label">' + icon('clock') + '연락 기다리는 상담</p>' +
-        '<p class="ad-kpi__value">' + waiting.length + '<small>건</small></p>' +
-        '<p class="ad-kpi__sub">' + (waiting.length ? '가장 오래 기다린 신청 ' + esc(AA.fmt.rel(waiting[0].createdAt)) + ' · ' + esc(waiting[0].subject || '분야 미선택') : '모든 신청에 연락했습니다') + '</p>' +
-        '<p class="ad-kpi__foot"><span class="ad-kpi__go">상담 신청 열기 →</span></p></a>' +
-        '<a class="ad-kpi" href="#/leads?period=7"><p class="ad-kpi__label">이번 주 상담 신청</p>' +
-        '<p class="ad-kpi__value">' + week.length + '<small>건</small></p>' +
-        '<p class="ad-kpi__sub">지난주 ' + prev.length + '건 · <span class="ad-delta ' + (delta >= 0 ? 'ad-delta--up' : 'ad-delta--down') + '">' + (delta >= 0 ? '▲ ' : '▼ ') + Math.abs(delta) + '건</span></p>' +
-        AA.chart.html({ type: 'spark', data: spark14, height: 32 }) + '</a>' +
-        '<a class="ad-kpi" href="#/leads?period=30"><p class="ad-kpi__label">최근 30일 상담 신청</p>' +
-        '<p class="ad-kpi__value">' + month.length + '<small>건</small></p>' +
-        '<p class="ad-kpi__sub">' + (aiLeads ? 'AI 검색(ChatGPT·Perplexity 등)을 거쳐 온 신청 ' + aiLeads + '건' : '스팸·시험 신청은 세지 않습니다') + '</p></a>' +
-        '<a class="ad-kpi" href="#/leads?period=30"><p class="ad-kpi__label">자가진단 결과가 붙은 신청(30일)</p>' +
-        '<p class="ad-kpi__value">' + scLeads.length + '<small>건</small></p>' +
-        '<p class="ad-kpi__sub">그중 ‘진료 권장’ 결과 ' + scUrgent + '건</p></a>' +
-        (checks.length ? '<a class="ad-kpi" href="#dash-checks" data-act="go-checks"><p class="ad-kpi__label">병원 확인 필요</p>' +
-        '<p class="ad-kpi__value">' + openChecks.length + '<small>건</small></p>' +
-        '<p class="ad-kpi__sub">중요 ' + openChecks.filter(function (c) { return c.priority === 'high'; }).length + '건 · 반영 완료 ' + (checks.length - openChecks.length) + '건</p>' +
-        '<div class="ad-kpi__foot" style="display:block"><div class="ad-progress" role="img" aria-label="확인 ' + checks.length + '건 중 ' + (checks.length - openChecks.length) + '건 반영"><span class="ad-progress__fill" style="width:' + Math.round(((checks.length - openChecks.length) / Math.max(1, checks.length)) * 100) + '%"></span></div></div></a>' : '') +
+      var loaded = !!AA.leads.loadedAt;
+      var tiles = '<div class="ad-dues" role="list">' +
+        '<div role="listitem">' + tile({ k: '연락 대기', n: waiting.length, s: waiting.length ? '가장 오래 기다린 신청 ' + AA.fmt.rel(waiting[0].createdAt) : '모든 신청에 연락했습니다', href: '#/leads?status=new' }) + '</div>' +
+        '<div role="listitem">' + tile({ k: '24시간 넘은 대기', n: old.length, alert: true, s: old.length ? '하루가 지나도록 연락하지 못한 신청' : '하루 넘게 기다린 신청이 없습니다', href: '#/leads?status=new&old=1' }) + '</div>' +
+        '<div role="listitem">' + tile({ k: '다시 연락할 날', n: recall.length, s: recall.length ? '통화 기록에 적은 날이 오늘이거나 지났습니다' : '오늘 다시 연락할 신청이 없습니다', href: '#/leads?status=recall' }) + '</div>' +
+        '<div role="listitem">' + tile({ k: '홈페이지 반영 대기', n: pend.length, unit: '개 메뉴', s: pend.length ? pend.map(function (n) { return AA.sync.label[n] || n; }).join(' · ') : '반영을 기다리는 변경이 없습니다', act: 'pub-open' }) + '</div>' +
         '</div>';
+      var items = [];
+      var WAIT_MAX = 8; // 대시보드에는 오래 기다린 순으로 8건까지 — 나머지는 상담 신청 '신규' 탭에서 본다
+      waiting.slice(0, WAIT_MAX).forEach(function (l) {
+        var h = waitHours(l);
+        items.push('<li><button class="ad-todo2" type="button" data-act="lead-open" data-id="' + esc(l.id) + '"><span class="ad-todo2__k">' + (h >= 24 ? '<span class="ad-badge ad-badge--flag">24시간 넘음</span>' : '<span class="ad-badge ad-badge--new">연락 대기</span>') + '</span>' +
+          '<span class="ad-todo2__t">' + esc(l.name) + ' · ' + esc(l.subject === '미정' ? '잘 모르겠어요' : l.subject || '분야 미선택') + (l.test ? ' ' + TEST_BADGE : '') + '<span class="ad-todo2__s">' + esc(AA.fmt.dt(l.createdAt)) + ' 신청 · ' + esc(AA.fmt.rel(l.createdAt)) + (l.contactTime ? ' · 희망 ' + esc(l.contactTime) : '') + '</span></span><span class="ad-todo2__go" aria-hidden="true">' + icon('arrow') + '</span></button></li>');
+      });
+      if (waiting.length > WAIT_MAX) items.push('<li><a class="ad-todo2 ad-todo2--more" href="#/leads?status=new"><span class="ad-todo2__k"></span><span class="ad-todo2__t">연락 대기 ' + (waiting.length - WAIT_MAX) + '건 더 보기<span class="ad-todo2__s">상담 신청의 신규 탭에서 모두 봅니다</span></span><span class="ad-todo2__go" aria-hidden="true">' + icon('arrow') + '</span></a></li>');
+      recall.forEach(function (l) {
+        items.push('<li><button class="ad-todo2" type="button" data-act="lead-open" data-id="' + esc(l.id) + '"><span class="ad-todo2__k"><span class="ad-badge ad-badge--contacted">다시 연락</span></span>' +
+          '<span class="ad-todo2__t">' + esc(l.name) + ' · ' + esc(l.subject || '분야 미선택') + '<span class="ad-todo2__s">다시 연락할 날 ' + esc(AA.fmt.date(AA.leads.next(l))) + (AA.leads.lastNote(l) && AA.leads.lastNote(l).text ? ' · ' + esc(String(AA.leads.lastNote(l).text).slice(0, 40)) : '') + '</span></span><span class="ad-todo2__go" aria-hidden="true">' + icon('arrow') + '</span></button></li>');
+      });
+      pend.forEach(function (n) {
+        items.push('<li><button class="ad-todo2" type="button" data-act="pub-open"><span class="ad-todo2__k"><span class="ad-badge">반영 대기</span></span><span class="ad-todo2__t">' + esc(AA.sync.label[n] || n) + '<span class="ad-todo2__s">저장한 내용을 운영 담당자가 확인한 뒤 홈페이지에 반영합니다</span></span><span class="ad-todo2__go" aria-hidden="true">' + icon('arrow') + '</span></button></li>');
+      });
+      if (checks.length && openChecks.length) items.push('<li><a class="ad-todo2" href="#dash-checks" data-act="go-checks"><span class="ad-todo2__k"><span class="ad-badge">병원 확인</span></span><span class="ad-todo2__t">병원 확인 요청 ' + openChecks.length + '건에 답하기<span class="ad-todo2__s">진료 안내·가격·의료진 표기를 한 값으로 맞춥니다</span></span><span class="ad-todo2__go" aria-hidden="true">' + icon('arrow') + '</span></a></li>');
+      var todo = '<section class="ad-card ad-sec" aria-labelledby="dash-todo-t"><div class="ad-card__head"><div><h2 class="ad-card__title" id="dash-todo-t">처리할 일 <span class="muted tnum">' + (waiting.length + recall.length + pend.length + (checks.length && openChecks.length ? 1 : 0)) + '</span></h2><p class="ad-card__sub">기간과 상관없이 남은 일입니다 · 오래 기다린 신청부터</p></div>' +
+        (loaded ? '' : '<span class="muted">상담 신청을 불러오는 중…</span>') + '</div>' +
+        (items.length ? '<ul class="ad-todo2-list">' + items.join('') + '</ul>' : AA.emptyHtml('지금 처리할 일이 없습니다', '새 상담 신청이 들어오면 여기에 먼저 보입니다')) + '</section>';
 
-      var todo = [
-        { n: waiting.length, t: '새 상담 신청에 연락하기', s: '신청 순서대로 전화하고 상태를 ‘연락함’으로 바꿉니다', href: '#/leads?status=new' },
-      ];
-      if (checks.length) todo.push({ n: openChecks.length, t: '병원 확인 요청에 답하기', s: '진료 안내·가격·의료진 표기를 한 값으로 맞춥니다', href: '#dash-checks', act: 'go-checks' });
-      var todoHtml = '<section class="ad-card" aria-labelledby="dash-todo-t"><div class="ad-card__head"><h2 class="ad-card__title" id="dash-todo-t">오늘 할 일</h2><span class="muted">' + esc(AA.fmt.date(now.ymd)) + '</span></div>' +
-        '<ul class="ad-todo">' + todo.map(function (x) {
-          return '<li><a class="ad-todo__a' + (x.n ? '' : ' is-zero') + '" href="' + x.href + '"' + (x.act ? ' data-act="' + x.act + '"' : '') + '><span class="ad-todo__n">' + x.n + '</span><span class="ad-todo__t">' + esc(x.t) + '<span class="ad-todo__s">' + esc(x.s) + '</span></span><span class="ad-todo__go" aria-hidden="true">' + icon('arrow') + '</span></a></li>';
-        }).join('') + '</ul></section>';
-
-      var chart30 = '<section class="ad-card" aria-labelledby="dash-30-t"><div class="ad-card__head"><div><h2 class="ad-card__title" id="dash-30-t">최근 30일 상담 신청</h2><p class="ad-card__sub">하루 신청 수(스팸·시험 신청 제외) · 오늘은 파란 막대</p></div><a class="ad-arrow ad-card__more" href="#/leads?period=30">신청 목록</a></div>' +
-        AA.chart.html({ type: 'columns', data: days30.map(function (x) { return { label: AA.fmt.short(x.day), value: x.n, tip: [AA.fmt.date(x.day), x.n + '건'] }; }), hot: 'last', unit: '건', height: 190, ariaLabel: '최근 30일 하루 상담 신청 수 막대 그래프' }) +
-        AA.chart.table('최근 30일 상담 신청', ['날짜', '신청'], days30.map(function (x) { return [AA.fmt.date(x.day), x.n + '건']; }), [1]) +
-        '<p class="ad-card__foot">30일 합계 ' + AA.sum(days30, function (x) { return x.n; }) + '건 · 홈페이지 상담 신청서로 들어와 서버에 저장된 신청만 셉니다</p></section>';
-
+      // ── 기간 숫자 ──
+      var p = dash.p;
+      var P = AA.period(p);
+      var PV = prevPeriod(p);
+      var real = leads.filter(function (l) { return l.status !== 'spam' && !l.test; }); // 통계는 스팸·시험 신청을 뺀다
+      var inP = real.filter(function (l) { return inRange(l.createdAt, P); });
+      var inPrev = PV ? real.filter(function (l) { return inRange(l.createdAt, PV); }) : null;
+      var delta = inPrev ? inP.length - inPrev.length : 0;
+      var scLeads = inP.filter(function (l) { return !!l.selfcheckResult; });
+      var reached = inP.filter(function (l) { return l.status === 'contacted' || l.status === 'done'; }).length;
+      var aiLeads = inP.filter(function (l) { return AA.leads.from(l).ai; }).length;
+      AA.stats.load(P.days);
+      var R = AA.stats.get(P.days);
+      var scDone = null;
+      if (R && R.sc) { scDone = 0; Object.keys(R.sc.daily || {}).forEach(function (day) { if (day >= P.from && day <= P.to) scDone += (R.sc.daily[day].c || 0); }); }
+      var DEMO = !!(w.AA_OPS && w.AA_OPS.demo);
+      var kpis = '<div class="ad-grid ad-grid--4">' +
+        '<a class="ad-kpi" href="#/leads?period=' + esc(p) + '"><p class="ad-kpi__label">상담 신청</p><p class="ad-kpi__value">' + inP.length + '<small>건</small></p>' +
+        '<p class="ad-kpi__sub">' + (inPrev ? esc(PV.label) + ' ' + inPrev.length + '건 · <span class="ad-delta ' + (delta >= 0 ? 'ad-delta--up' : 'ad-delta--down') + '">' + (delta >= 0 ? '▲ ' : '▼ ') + Math.abs(delta) + '건</span>' : '스팸·시험 신청은 세지 않습니다') + '</p></a>' +
+        '<a class="ad-kpi" href="#/selfcheck"><p class="ad-kpi__label">자가진단 결과까지 본 사람</p><p class="ad-kpi__value">' + (scDone == null ? (AA.stats.state[P.days] === 'error' ? '—' : '…') : AA.num(scDone)) + '<small>' + (scDone == null ? '' : '명') + '</small></p>' +
+        '<p class="ad-kpi__sub">' + (DEMO && !scDone ? '시안 주소라 아직 기록을 모으지 않습니다' : '30초 안에 끝난 진단·10분 안 되풀이는 뺀 수') + '</p></a>' +
+        '<a class="ad-kpi" href="#/leads?period=' + esc(p) + '"><p class="ad-kpi__label">자가진단 결과를 붙인 신청</p><p class="ad-kpi__value">' + scLeads.length + '<small>건</small></p>' +
+        '<p class="ad-kpi__sub">' + (inP.length ? '이 기간 신청의 ' + AA.pct(scLeads.length, inP.length) : '이 기간 신청이 없습니다') + '</p></a>' +
+        '<a class="ad-kpi" href="#/leads?period=' + esc(p) + '"><p class="ad-kpi__label">연락이 닿은 신청</p><p class="ad-kpi__value">' + reached + '<small>건</small></p>' +
+        '<p class="ad-kpi__sub">' + (inP.length ? '상태가 연락함·완료인 신청 ' + AA.pct(reached, inP.length) : '—') + (aiLeads ? ' · AI 검색을 거친 신청 ' + aiLeads + '건' : '') + '</p></a>' +
+        '</div>';
+      // 신청 추이: 오늘·어제 = 시간대별, 7·30·90일 = 날짜별, 전체 = 달별
+      var bars;
+      var cap;
+      if (p === 'today' || p === 'yday') {
+        bars = [];
+        for (var h = 0; h < 24; h++) bars.push({ label: h + '시', value: inP.filter(function (l) { return AA.kst(l.createdAt).hh === h; }).length });
+        bars.forEach(function (b) { b.tip = [P.label + ' ' + b.label + '대', b.value + '건']; });
+        cap = '시간대별 상담 신청';
+      } else if (p === 'all') {
+        var months = {};
+        real.forEach(function (l) { var k = AA.kst(l.createdAt); var m = k.y + '.' + AA.pad(k.m); months[m] = (months[m] || 0) + 1; });
+        bars = Object.keys(months).sort().map(function (m) { return { label: m, value: months[m], tip: [m, months[m] + '건'] }; });
+        cap = '달별 상담 신청';
+      } else {
+        bars = dayCounts(real, P.n, function (l) { return l.createdAt; }).map(function (x) { return { label: AA.fmt.short(x.day), value: x.n, tip: [AA.fmt.date(x.day), x.n + '건'] }; });
+        cap = '날짜별 상담 신청';
+      }
+      var trend = '<section class="ad-card" aria-labelledby="dash-tr-t"><div class="ad-card__head"><div><h2 class="ad-card__title" id="dash-tr-t">' + esc(cap) + '</h2><p class="ad-card__sub">' + esc(rangeText(p)) + ' · 스팸·시험 신청 제외</p></div><a class="ad-arrow ad-card__more" href="#/leads?period=' + esc(p) + '">신청 목록</a></div>' +
+        (bars.length ? AA.chart.html({ type: 'columns', data: bars, hot: p === 'today' || p === 'yday' ? null : 'last', unit: '건', height: 190, ariaLabel: cap + ' 막대 그래프' }) +
+          AA.chart.table(cap, [p === 'today' || p === 'yday' ? '시간' : p === 'all' ? '달' : '날짜', '신청'], bars.map(function (x) { return [x.tip[0], x.value + '건']; }), [1]) : AA.emptyHtml('아직 신청이 없습니다')) + '</section>';
       var bySubj = {};
-      month.forEach(function (l) { var k = l.subject || '미선택'; bySubj[k] = (bySubj[k] || 0) + 1; });
+      inP.forEach(function (l) { var k = l.subject || '미선택'; bySubj[k] = (bySubj[k] || 0) + 1; });
       var subjRows = Object.keys(bySubj).map(function (k) { return { label: k === '미정' ? '잘 모르겠어요' : k, value: bySubj[k] }; }).sort(function (a, b) { return b.value - a.value; });
       if (subjRows.length) subjRows[0].hot = true;
-      var subj = '<section class="ad-card" aria-labelledby="dash-subj-t"><div class="ad-card__head"><div><h2 class="ad-card__title" id="dash-subj-t">진료 분야별 신청</h2><p class="ad-card__sub">최근 30일 · 가장 많은 분야를 강조</p></div></div>' +
-        (subjRows.length ? AA.chart.html({ type: 'hbars', data: subjRows, unit: '건', ariaLabel: '최근 30일 진료 분야별 상담 신청 가로 막대 그래프' }) +
+      var subj = '<section class="ad-card" aria-labelledby="dash-subj-t"><div class="ad-card__head"><div><h2 class="ad-card__title" id="dash-subj-t">진료 분야별 신청</h2><p class="ad-card__sub">' + esc(rangeText(p)) + ' · 가장 많은 분야를 강조</p></div></div>' +
+        (subjRows.length ? AA.chart.html({ type: 'hbars', data: subjRows, unit: '건', ariaLabel: '진료 분야별 상담 신청 가로 막대 그래프' }) +
           AA.chart.table('진료 분야별 신청', ['진료 분야', '신청'], subjRows.map(function (x) { return [x.label, x.value + '건']; }), [1])
-          : AA.emptyHtml('최근 30일 신청이 아직 없습니다')) + '</section>';
+          : AA.emptyHtml('이 기간 신청이 없습니다')) + '</section>';
 
-      var waitList = '<section class="ad-card" aria-labelledby="dash-wait-t"><div class="ad-card__head"><div><h2 class="ad-card__title" id="dash-wait-t">연락 기다리는 신청</h2><p class="ad-card__sub">오래 기다린 순서 · 누르면 바로 처리 화면이 열립니다</p></div><a class="ad-arrow ad-card__more" href="#/leads?status=new">모두 보기</a></div>' +
-        (waiting.length ? '<ul class="ad-mini-list">' + waiting.slice(0, 6).map(function (l) {
-          var sc = AA.leads.sc(l.selfcheckResult);
-          return '<li><button class="ad-mini" type="button" data-act="lead-open" data-id="' + esc(l.id) + '"><span><span class="ad-mini__t">' + esc(l.name) + ' · ' + esc(l.subject || '분야 미선택') + (l.test ? ' ' + TEST_BADGE : '') + '</span><span class="ad-mini__s">' + esc(AA.fmt.dt(l.createdAt)) + ' · ' + esc(AA.leads.whereShort(l)) + (l.contactTime ? ' · ' + esc(l.contactTime) : '') + '</span></span>' +
-            '<span>' + (sc && sc.level ? lvlHtml(sc) : statusBadge(l.status)) + '</span></button></li>';
-        }).join('') + '</ul>' : AA.emptyHtml('연락을 기다리는 신청이 없습니다')) +
-        (waiting.length > 6 ? '<p class="ad-card__foot">그 밖에 ' + (waiting.length - 6) + '건 더 있습니다</p>' : '') + '</section>';
-
-      var lead = AA.leads.loadedAt
-        ? '<b>이번 주 상담 신청 ' + week.length + '건</b>(지난주 ' + prev.length + '건). 연락을 기다리는 신청은 <b>' + waiting.length + '건</b>입니다.'
-        : '홈페이지로 들어온 상담 신청을 확인하고 연락 상태를 남기는 화면입니다.';
       return '<section class="ad-hello"><div><p class="ad-hello__date">' + esc(AA.fmt.full(now.ymd)) + ' · <span class="ad-dot ' + (st.state === 'open' ? 'ad-dot--green' : 'ad-dot--off') + '" aria-hidden="true"></span> ' + esc(st.long) + '</p>' +
         '<h1 class="ad-hello__title" id="ad-h1">' + esc(H.nameShort) + ' 홈페이지 관리</h1>' +
-        '<p class="ad-hello__lead">' + lead + '</p></div>' +
-        '<div class="ad-actions"><a class="ad-btn ad-btn--ink" href="#/leads?status=new">새 신청 처리하기</a><a class="ad-btn ad-btn--line" href="../" target="_blank" rel="noopener">사이트 보기<span class="ad-sr"> (새 창)</span></a></div></section>' +
-        stateNote() + kpi +
-        '<div class="ad-grid ad-grid--2 ad-sec">' + chart30 + todoHtml + '</div>' +
-        '<div class="ad-grid ad-grid--2 ad-sec">' + waitList + subj + '</div>' +
+        '<p class="ad-hello__lead">' + (loaded ? '연락을 기다리는 신청 <b>' + waiting.length + '건</b>' + (old.length ? ', 그중 하루가 넘은 신청 <b>' + old.length + '건</b>' : '') + '입니다.' : '홈페이지로 들어온 상담 신청을 확인하고 연락 상태를 남기는 화면입니다.') + '</p></div>' +
+        '<div class="ad-actions"><a class="ad-btn ad-btn--ink" href="#/leads?status=new">새 신청 처리하기</a></div></section>' +
+        stateNote() + tiles + todo +
+        '<h2 class="ad-sec__t ad-sec" style="margin-bottom:0">기간별 숫자</h2>' + AA.periodBar('dash-p', p) + kpis +
+        '<div class="ad-grid ad-grid--2 ad-sec">' + trend + subj + '</div>' +
         (checks.length ? '<div class="ad-sec">' + checksPanel() + '</div>' : '');
     },
     on: Object.assign({
       'go-checks': function () { var el = d.getElementById('dash-checks'); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); var t = el.querySelector('h2'); if (t) { t.setAttribute('tabindex', '-1'); t.focus({ preventScroll: true }); } } },
       'lead-open': function (el) { openLead(el.getAttribute('data-id')); },
+      'dash-p': function (el) { dash.p = el.getAttribute('data-v'); AA.rerender(); },
     }, checkActions, checkChange),
   };
 
   // ════════════════════════════════════════════════════════════════════════
-  // 상담 신청
+  // 상담 신청 — 상태 탭 + 거르기 + 20건씩 쪽 넘김. 선택 삭제는 화면 안에서 한 번 더 확인한다.
   // ════════════════════════════════════════════════════════════════════════
-  var lf = { status: 'all', subject: '', where: '', sc: '', period: 'all', q: '', kind: '' };
+  var PAGE = 20;
+  var lf = { status: 'all', subject: '', where: '', sc: '', period: 'all', q: '', kind: '', old: '' };
   var sel = {};
+  var pg = 1;
+  var delAsk = false;
   function filtered(all) {
+    var P = lf.period !== 'all' ? AA.period(lf.period) : null;
     return all.filter(function (l) {
-      if (lf.status !== 'all' && l.status !== lf.status) return false;
+      if (lf.status === 'recall') { if (!AA.leads.recallDue(l)) return false; }
+      else if (lf.status !== 'all' && l.status !== lf.status) return false;
+      if (lf.old && waitHours(l) < 24) return false;
       if (lf.subject && (l.subject || '미선택') !== lf.subject) return false;
       if (lf.where && AA.leads.whereShort(l) !== lf.where) return false;
       if (lf.sc === 'yes' && !l.selfcheckResult) return false;
       if (lf.sc === 'no' && l.selfcheckResult) return false;
       if (lf.sc && lf.sc !== 'yes' && lf.sc !== 'no') { var sc = AA.leads.sc(l.selfcheckResult); if (!sc || sc.level !== lf.sc) return false; }
-      if (lf.period !== 'all' && !AA.inLast(l.createdAt, +lf.period)) return false;
+      if (P && !inRange(l.createdAt, P)) return false;
       if (lf.kind === 'real' && l.test) return false;
       if (lf.kind === 'test' && !l.test) return false;
       if (lf.q) {
         var q = lf.q.trim();
-        var hay = [l.name, l.subject, l.message, l.phoneDigits.slice(-4), l.selfcheckResult, l.memo].join(' ');
+        var hay = [l.name, l.subject, l.message, l.phoneDigits.slice(-4), l.selfcheckResult, l.memo, (l.notes || []).map(function (n) { return n.text; }).join(' ')].join(' ');
         if (hay.indexOf(q) < 0) return false;
       }
       return true;
     });
   }
+  function pageOf(list) {
+    var pages = Math.max(1, Math.ceil(list.length / PAGE));
+    if (pg > pages) pg = pages;
+    if (pg < 1) pg = 1;
+    return { pages: pages, rows: list.slice((pg - 1) * PAGE, pg * PAGE), a: list.length ? (pg - 1) * PAGE + 1 : 0, b: Math.min(list.length, pg * PAGE) };
+  }
+  /** 쪽 넘김: 처음·끝·지금 쪽 앞뒤 2쪽 */
+  AA.pager = function (act, cur, pages, total, a, b) {
+    if (pages <= 1) return '<p class="ad-pager__info">' + (total ? a + '–' + b + ' / ' + total + '건' : '') + '</p>';
+    var nums = [];
+    for (var i = 1; i <= pages; i++) if (i === 1 || i === pages || Math.abs(i - cur) <= 2) nums.push(i);
+    var html = '';
+    var last = 0;
+    nums.forEach(function (n) {
+      if (last && n - last > 1) html += '<span class="ad-pager__gap" aria-hidden="true">…</span>';
+      html += '<button class="ad-pager__b" type="button" data-act="' + act + '" data-v="' + n + '"' + (n === cur ? ' aria-current="page"' : '') + ' aria-label="' + n + '쪽">' + n + '</button>';
+      last = n;
+    });
+    return '<nav class="ad-pager" aria-label="쪽 넘기기"><button class="ad-pager__b ad-pager__b--txt" type="button" data-act="' + act + '" data-v="' + (cur - 1) + '"' + (cur <= 1 ? ' disabled' : '') + '>‹ 이전</button>' + html +
+      '<button class="ad-pager__b ad-pager__b--txt" type="button" data-act="' + act + '" data-v="' + (cur + 1) + '"' + (cur >= pages ? ' disabled' : '') + '>다음 ›</button><span class="ad-pager__info">' + a + '–' + b + ' / ' + total + '건</span></nav>';
+  };
   function leadRow(l) {
     var sc = AA.leads.sc(l.selfcheckResult);
     var from = AA.leads.from(l);
+    var ln = AA.leads.lastNote(l);
+    var nx = AA.leads.next(l);
     return '<tr class="' + (l.status === 'new' ? 'is-new' : '') + (sel[l.id] ? ' is-sel' : '') + '">' +
       '<td class="cell-check"><label class="ad-check-hit"><input class="ad-check" type="checkbox" data-change="lead-sel" data-id="' + esc(l.id) + '"' + (sel[l.id] ? ' checked' : '') + ' aria-label="' + esc(l.name + ' ' + AA.fmt.dt(l.createdAt) + ' 신청 선택') + '"></label></td>' +
       '<td class="cell-head" data-label="이름"><button class="ad-rowbtn" type="button" data-act="lead-open" data-id="' + esc(l.id) + '">' + esc(l.name) + '</button>' + (l.test ? ' ' + TEST_BADGE : '') + '</td>' +
@@ -396,55 +495,65 @@
       '<td data-label="신청 위치">' + esc(AA.leads.whereShort(l)) + '<br><span class="t-cell-sm">' + esc(from.label) + (from.ai ? ' · AI 검색' : '') + '</span></td>' +
       '<td data-label="자가진단">' + lvlHtml(sc) + (sc && sc.area ? '<br><span class="t-cell-sm">' + esc(sc.area) + '</span>' : '') + '</td>' +
       '<td data-label="희망 연락" class="t-cell-sm">' + esc(l.contactTime || '—') + '</td>' +
-      '<td data-label="상태">' + statusBadge(l.status) + '</td></tr>';
+      '<td data-label="상태">' + statusBadge(l.status) + (ln ? '<br><span class="t-cell-sm">' + esc(NOTE_KIND[ln.kind] || '') + (nx && (l.status === 'new' || l.status === 'contacted') ? ' · ' + esc(AA.fmt.short(nx)) + ' 다시' : '') + '</span>' : '') + '</td></tr>';
   }
   AA.views.leads = {
     render: function (r) {
       if (r && r.query) {
-        if (r.query.status && (STATUS[r.query.status] || r.query.status === 'all')) lf.status = r.query.status;
-        if (r.query.period) lf.period = r.query.period;
+        if (r.query.status && (STATUS[r.query.status] || r.query.status === 'all' || r.query.status === 'recall')) { lf.status = r.query.status; pg = 1; }
+        if (r.query.period) { lf.period = r.query.period; pg = 1; }
+        lf.old = r.query.old ? '1' : '';
       }
       var all = AA.leads.all();
       var list = filtered(all);
-      var cnt = function (s) { return all.filter(function (l) { return s === 'all' || l.status === s; }).length; };
+      var pp = pageOf(list);
+      var cnt = function (s) { return all.filter(function (l) { return s === 'all' || (s === 'recall' ? AA.leads.recallDue(l) : l.status === s); }).length; };
       var subjects = []; all.forEach(function (l) { var k = l.subject || '미선택'; if (subjects.indexOf(k) < 0) subjects.push(k); });
       var wheres = []; all.forEach(function (l) { var k = AA.leads.whereShort(l); if (wheres.indexOf(k) < 0) wheres.push(k); });
       var selIds = Object.keys(sel).filter(function (k) { return sel[k]; });
+      if (!selIds.length) delAsk = false;
       var opt = function (v, label, cur) { return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(label) + '</option>'; };
       var loaded = AA.leads.loadedAt ? '<span class="muted" style="font-size:var(--fs-xs)">' + esc(AA.fmt.dt(new Date(AA.leads.loadedAt).toISOString())) + ' 기준 · 1분마다 새로 확인</span>' : '';
-      return AA.head({ no: AA.no('leads'), eyebrow: '운영', title: '상담 신청',
-        lead: '홈페이지 상담 신청서로 들어온 신청입니다. 연락처는 가려서 보이고, 번호를 열어 보면 기록이 남습니다. 연락한 뒤 상태를 바꿔 두면 대시보드의 ‘연락 기다리는 상담’이 줄어듭니다.',
+      var tabs = ['all'].concat(STATUS_ORDER.slice(0, 1)).concat(['recall']).concat(STATUS_ORDER.slice(1));
+      return AA.head({ no: AA.no('leads'), eyebrow: '고객', title: '상담 신청',
+        lead: '홈페이지 상담 신청서로 들어온 신청입니다. 연락처는 가려서 보이고, 번호를 열어 보면 기록이 남습니다. 통화한 뒤 통화 기록을 남기면 상태도 함께 바꿀 수 있습니다.',
         actions: '<button class="ad-btn ad-btn--line ad-btn--sm" type="button" data-act="lead-reload">' + icon('undo') + '새로 불러오기</button><button class="ad-btn ad-btn--line ad-btn--sm" type="button" data-act="lead-csv">' + icon('download') + '목록 내려받기(CSV)</button><a class="ad-btn ad-btn--line ad-btn--sm" href="../consult/" target="_blank" rel="noopener">사이트 상담 신청서 열기<span class="ad-sr"> (새 창)</span></a>' }) +
         stateNote() +
-        '<div class="ad-tabs" role="group" aria-label="상태로 거르기">' + ['all'].concat(STATUS_ORDER).map(function (s) {
+        '<div class="ad-tabs" role="group" aria-label="상태로 거르기">' + tabs.map(function (s) {
           var n = cnt(s);
-          return '<button class="ad-tab" type="button" aria-pressed="' + (lf.status === s) + '" data-act="lead-status-tab" data-s="' + s + '">' + esc(s === 'all' ? '전체' : STATUS[s]) + ' <span class="ad-tab__n' + (s === 'new' && n ? ' is-hot' : '') + '">' + n + '</span></button>';
+          return '<button class="ad-tab" type="button" aria-pressed="' + (lf.status === s) + '" data-act="lead-status-tab" data-s="' + s + '">' + esc(s === 'all' ? '전체' : s === 'recall' ? '다시 연락' : STATUS[s]) + ' <span class="ad-tab__n' + ((s === 'new' || s === 'recall') && n ? ' is-hot' : '') + '">' + n + '</span></button>';
         }).join('') + '</div>' +
+        (lf.old ? '<p class="ad-note ad-note--warn" style="margin-bottom:12px"><span>' + icon('clock') + '</span><span>24시간 넘게 연락을 기다린 신청만 보고 있습니다. <button class="ad-linkbtn" type="button" data-act="lead-old-off">모두 보기</button></span></p>' : '') +
         '<div class="ad-filters">' +
         '<label class="ad-field"><span class="ad-field__label">진료 분야</span><select class="ad-select" data-change="lead-f" data-k="subject">' + opt('', '전체', lf.subject) + subjects.map(function (s) { return opt(s, s === '미정' ? '잘 모르겠어요' : s, lf.subject); }).join('') + '</select></label>' +
         '<label class="ad-field"><span class="ad-field__label">신청 위치</span><select class="ad-select" data-change="lead-f" data-k="where">' + opt('', '전체', lf.where) + wheres.map(function (s) { return opt(s, s, lf.where); }).join('') + '</select></label>' +
         '<label class="ad-field"><span class="ad-field__label">자가진단 결과</span><select class="ad-select" data-change="lead-f" data-k="sc">' + opt('', '전체', lf.sc) + opt('yes', '결과 첨부됨', lf.sc) + opt('urgent', '진료 권장', lf.sc) + opt('caution', '주의', lf.sc) + opt('mild', '경미', lf.sc) + opt('normal', '정상 범위', lf.sc) + opt('no', '첨부 없음', lf.sc) + '</select></label>' +
-        '<label class="ad-field"><span class="ad-field__label">기간</span><select class="ad-select" data-change="lead-f" data-k="period">' + opt('all', '전체', lf.period) + opt('7', '최근 7일', lf.period) + opt('30', '최근 30일', lf.period) + '</select></label>' +
+        '<label class="ad-field"><span class="ad-field__label">기간</span><select class="ad-select" data-change="lead-f" data-k="period">' + opt('all', '전체', lf.period) + PERIODS.filter(function (x) { return x[0] !== 'all'; }).map(function (x) { return opt(x[0], x[0] === 'today' || x[0] === 'yday' ? x[1] : '최근 ' + x[1], lf.period); }).join('') + '</select></label>' +
         '<label class="ad-field"><span class="ad-field__label">구분</span><select class="ad-select" data-change="lead-f" data-k="kind">' + opt('', '전체', lf.kind) + opt('real', '실제 신청', lf.kind) + opt('test', '시험 신청', lf.kind) + '</select></label>' +
         '<label class="ad-field ad-field--grow"><span class="ad-field__label">찾기</span><input class="ad-input" type="search" id="lead-q" value="' + esc(lf.q) + '" placeholder="이름·내용·번호 끝 4자리" data-input="lead-q"></label>' +
         '</div>' +
-        (selIds.length ? '<div class="ad-bulk" role="group" aria-label="선택한 신청 처리"><span>선택 ' + selIds.length + '건</span><button class="ad-btn ad-btn--sm" type="button" data-act="lead-bulk" data-s="contacted">연락함으로</button><button class="ad-btn ad-btn--sm" type="button" data-act="lead-bulk" data-s="done">완료로</button><button class="ad-btn ad-btn--sm" type="button" data-act="lead-bulk" data-s="spam">스팸으로</button><button class="ad-btn ad-btn--sm ad-btn--ghost" type="button" data-act="lead-unsel" style="color:inherit">선택 해제</button></div>' : '') +
+        (selIds.length ? '<div class="ad-bulk" role="group" aria-label="선택한 신청 처리"><span>선택 ' + selIds.length + '건</span><button class="ad-btn ad-btn--sm" type="button" data-act="lead-bulk" data-s="contacted">연락함으로</button><button class="ad-btn ad-btn--sm" type="button" data-act="lead-bulk" data-s="done">완료로</button><button class="ad-btn ad-btn--sm" type="button" data-act="lead-bulk" data-s="spam">스팸으로</button><button class="ad-btn ad-btn--sm" type="button" data-act="lead-del-ask" id="lead-del-ask"' + (delAsk ? ' aria-expanded="true"' : ' aria-expanded="false"') + '>' + icon('trash') + '삭제</button><button class="ad-btn ad-btn--sm ad-btn--ghost" type="button" data-act="lead-unsel" style="color:inherit">선택 해제</button></div>' : '') +
+        (selIds.length && delAsk ? '<div class="ad-confirm" role="alertdialog" aria-labelledby="lead-del-t" aria-describedby="lead-del-m"><p class="ad-confirm__t" id="lead-del-t">선택한 신청 ' + selIds.length + '건을 삭제합니다.</p><p class="ad-confirm__m" id="lead-del-m">삭제하면 되돌릴 수 없습니다. 메모·통화 기록도 함께 지워집니다.</p>' +
+          '<div class="ad-confirm__btns"><button class="ad-btn ad-btn--line ad-btn--sm" type="button" data-act="lead-del-no" id="lead-del-no">취소</button><button class="ad-btn ad-btn--danger ad-btn--sm" type="button" data-act="lead-del-yes">' + selIds.length + '건 삭제</button></div></div>' : '') +
         '<p class="ad-count" aria-live="polite">' + list.length + '건' + (list.length !== all.length ? ' (전체 ' + all.length + '건 중)' : '') + (loaded ? ' · ' + loaded : '') + '</p>' +
-        '<div class="ad-table-wrap"><table class="ad-table ad-table--cards"><caption class="ad-sr">상담 신청 목록</caption><thead><tr><th class="ad-th-check"><label class="ad-check-hit"><input class="ad-check" type="checkbox" data-change="lead-sel-all" aria-label="보이는 신청 모두 선택"' + (list.length && list.every(function (l) { return sel[l.id]; }) ? ' checked' : '') + '></label></th><th>이름</th><th>신청일시</th><th>연락처</th><th>진료 분야</th><th>신청 위치</th><th>자가진단</th><th>희망 연락</th><th>상태</th></tr></thead><tbody>' +
-        (list.length ? list.map(leadRow).join('') : '<tr class="no-check"><td colspan="9">' + (all.length ? AA.emptyHtml('조건에 맞는 신청이 없습니다', '거르기 조건을 바꿔 보세요') : AA.emptyHtml('아직 들어온 상담 신청이 없습니다', '홈페이지 상담 신청서로 신청이 들어오면 이 목록에 나타납니다')) + '</td></tr>') +
-        '</tbody></table></div>';
+        '<div class="ad-table-wrap"><table class="ad-table ad-table--cards"><caption class="ad-sr">상담 신청 목록 ' + pg + '쪽</caption><thead><tr><th class="ad-th-check"><label class="ad-check-hit"><input class="ad-check" type="checkbox" data-change="lead-sel-all" aria-label="이 쪽의 신청 모두 선택"' + (pp.rows.length && pp.rows.every(function (l) { return sel[l.id]; }) ? ' checked' : '') + '></label></th><th>이름</th><th>신청일시</th><th>연락처</th><th>진료 분야</th><th>신청 위치</th><th>자가진단</th><th>희망 연락</th><th>상태</th></tr></thead><tbody>' +
+        (pp.rows.length ? pp.rows.map(leadRow).join('') : '<tr class="no-check"><td colspan="9">' + (all.length ? AA.emptyHtml('조건에 맞는 신청이 없습니다', '거르기 조건을 바꿔 보세요') : AA.emptyHtml('아직 들어온 상담 신청이 없습니다', '홈페이지 상담 신청서로 신청이 들어오면 이 목록에 나타납니다')) + '</td></tr>') +
+        '</tbody></table></div>' + AA.pager('lead-page', pg, pp.pages, list.length, pp.a, pp.b);
     },
     after: function (main, r) {
       if (r.param) setTimeout(function () { openLead(r.param); }, 30);
+      if (delAsk) { var b = d.getElementById('lead-del-no'); if (b) b.focus(); }
     },
     on: {
-      'lead-status-tab': function (el) { lf.status = el.getAttribute('data-s'); sel = {}; AA.rerender(); },
+      'lead-status-tab': function (el) { lf.status = el.getAttribute('data-s'); sel = {}; pg = 1; delAsk = false; AA.rerender(); },
+      'lead-old-off': function () { lf.old = ''; pg = 1; try { w.history.replaceState(null, '', '#/leads?status=' + lf.status); } catch (e) { /* 주소만 그대로 */ } AA.rerender(); },
       'lead-open': function (el) { openLead(el.getAttribute('data-id')); },
-      'lead-f': function (el) { lf[el.getAttribute('data-k')] = el.value; sel = {}; AA.rerender(); },
-      'lead-q': function (el) { lf.q = el.value; clearTimeout(qT); qT = setTimeout(function () { AA.rerender(); }, 250); },
+      'lead-f': function (el) { lf[el.getAttribute('data-k')] = el.value; sel = {}; pg = 1; AA.rerender(); },
+      'lead-q': function (el) { lf.q = el.value; pg = 1; clearTimeout(qT); qT = setTimeout(function () { AA.rerender(); }, 250); },
+      'lead-page': function (el) { pg = +el.getAttribute('data-v') || 1; sel = {}; AA.render({ silent: true }); var t = d.querySelector('.ad-tabs'); if (t) t.scrollIntoView({ block: 'start' }); var f = d.querySelector('.ad-pager [aria-current="page"]'); if (f) f.focus({ preventScroll: true }); },
       'lead-sel': function (el) { sel[el.getAttribute('data-id')] = el.checked; AA.rerender(); },
-      'lead-sel-all': function (el) { filtered(AA.leads.all()).forEach(function (l) { sel[l.id] = el.checked; }); AA.rerender(); },
-      'lead-unsel': function () { sel = {}; AA.rerender(); },
+      'lead-sel-all': function (el) { pageOf(filtered(AA.leads.all())).rows.forEach(function (l) { sel[l.id] = el.checked; }); AA.rerender(); },
+      'lead-unsel': function () { sel = {}; delAsk = false; AA.rerender(); },
       'lead-bulk': function (el) {
         var s = el.getAttribute('data-s');
         var ids = Object.keys(sel).filter(function (k) { return sel[k]; });
@@ -454,11 +563,25 @@
           AA.rerender();
         }, function (e) { fail(e); AA.leads.load(true); });
       },
+      'lead-del-ask': function () { delAsk = !delAsk; AA.rerender(); },
+      'lead-del-no': function () { delAsk = false; AA.rerender(); var b = d.getElementById('lead-del-ask'); if (b) b.focus(); },
+      'lead-del-yes': function (el) {
+        var ids = Object.keys(sel).filter(function (k) { return sel[k]; });
+        el.disabled = true;
+        // 하나씩 지운다(서버가 한 건씩 기록을 남긴다)
+        var done = 0;
+        ids.reduce(function (p, id) { return p.then(function () { return AA.leads.remove(id).then(function () { done++; }); }); }, Promise.resolve()).then(function () {
+          sel = {}; delAsk = false;
+          AA.toast(done + '건을 삭제했습니다');
+          AA.rerender();
+        }, function (e) { sel = {}; delAsk = false; fail(e); AA.toast(done + '건을 삭제하고 멈췄습니다 — 남은 신청을 확인해 주세요'); AA.leads.load(true); });
+      },
       'lead-csv': function () {
         var list = filtered(AA.leads.all());
         var q = function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; };
-        var rows = [['신청일시', '이름', '연락처(가림)', '진료 분야', '희망 연락 시간', '신청 위치', '유입', '자가진단 결과', '상태', '문의 내용', '병원 메모', '구분']].concat(list.map(function (l) {
-          return [AA.fmt.dt(l.createdAt), l.name, AA.maskPhone(l.phoneDigits), l.subject, l.contactTime, AA.leads.whereShort(l), AA.leads.from(l).label, l.selfcheckResult, STATUS[l.status], l.message, l.memo, l.test ? '시험' : '실제'];
+        var rows = [['신청일시', '이름', '연락처(가림)', '진료 분야', '희망 연락 시간', '신청 위치', '유입', '자가진단 결과', '상태', '마지막 통화 기록', '다시 연락할 날', '문의 내용', '병원 메모', '구분']].concat(list.map(function (l) {
+          var ln = AA.leads.lastNote(l);
+          return [AA.fmt.dt(l.createdAt), l.name, AA.maskPhone(l.phoneDigits), l.subject, l.contactTime, AA.leads.whereShort(l), AA.leads.from(l).label, l.selfcheckResult, STATUS[l.status], ln ? (NOTE_KIND[ln.kind] || '') + (ln.text ? ' · ' + ln.text : '') : '', AA.leads.next(l) || '', l.message, l.memo, l.test ? '시험' : '실제'];
         }));
         AA.audit('상담 신청 목록 내려받기', list.length + '건');
         AA.download('상담신청_' + AA.kst().ymd + '.csv', '﻿' + rows.map(function (r) { return r.map(q).join(','); }).join('\r\n'), 'text/csv;charset=utf-8');
@@ -491,10 +614,57 @@
           return AA.leads.loadAudits(id).then(function () { refreshLead(id); });
         }).catch(fail);
       },
+      // 통화 기록: 결과 종류 고르기 → 상태 제안이 따라 바뀐다(다시 그리지 않고 그 자리만)
+      'cs-kind': function (el) {
+        cs.kind = el.getAttribute('data-k');
+        var box = el.closest('.ad-cs');
+        if (!box) return;
+        Array.prototype.forEach.call(box.querySelectorAll('[data-act="cs-kind"]'), function (b) { b.setAttribute('aria-pressed', String(b === el)); });
+        var l = AA.leads.get(box.getAttribute('data-id'));
+        var sug = box.querySelector('[data-cs-sug]');
+        if (sug && l) sug.innerHTML = suggestHtml(l, cs.kind);
+        var nx = d.getElementById('cs-next-l');
+        if (nx) nx.innerHTML = cs.kind === 'recall' ? '다시 연락할 날' : '다시 연락할 날 <small>선택</small>';
+      },
+      'cs-add': function (el) {
+        var id = el.getAttribute('data-id'); var l = AA.leads.get(id);
+        if (!l) return;
+        var text = (d.getElementById('cs-text') || {}).value || '';
+        var next = (d.getElementById('cs-next') || {}).value || '';
+        if (cs.kind === 'recall' && !next) { AA.toast('다시 연락할 날을 골라 주세요'); var n = d.getElementById('cs-next'); if (n) n.focus(); return; }
+        var chg = d.getElementById('cs-st');
+        var to = chg && chg.checked ? SUGGEST[cs.kind] : '';
+        el.disabled = true;
+        AA.remote.admin('inqNote', { id: id, kind: cs.kind, text: text.slice(0, 500), next: next }).then(function (r) {
+          l.notes = (l.notes || []).concat([r.note]);
+          return to && to !== l.status ? AA.leads.setStatus(id, to).then(function () { return to; }) : '';
+        }).then(function (to2) {
+          AA.toast('통화 기록을 남겼습니다' + (to2 ? ' · 상태 ‘' + STATUS[to2] + '’' : ''));
+          var t = d.getElementById('cs-text'); if (t) t.value = '';
+          var nx = d.getElementById('cs-next'); if (nx) nx.value = '';
+          refreshLead(id, '#cs-text');
+          AA.refreshBadges();
+          return AA.leads.loadAudits(id).then(function () { refreshLead(id, '#cs-text'); });
+        }).catch(function (e) { el.disabled = false; fail(e); });
+      },
+      'cs-del': function (el) {
+        var id = el.getAttribute('data-id'); var nid = +el.getAttribute('data-nid'); var l = AA.leads.get(id);
+        if (!l) return;
+        AA.confirm({ title: '이 통화 기록을 지울까요?', msg: '지운 기록은 되돌릴 수 없습니다. 지웠다는 사실은 처리 기록에 남습니다.', ok: '지우기', danger: true }).then(function (yes) {
+          if (!yes) return;
+          AA.remote.admin('inqNoteDel', { id: id, nid: nid }).then(function () {
+            l.notes = (l.notes || []).filter(function (n) { return n.id !== nid; });
+            AA.toast('통화 기록을 지웠습니다');
+            refreshLead(id, '#cs-text');
+            AA.refreshBadges();
+            return AA.leads.loadAudits(id).then(function () { refreshLead(id, '#cs-text'); });
+          }).catch(fail);
+        });
+      },
       'lead-del': function (el) {
         var id = el.getAttribute('data-id'); var l = AA.leads.get(id);
         if (!l) return;
-        AA.confirm({ title: '이 신청을 지울까요?', msg: l.name + ' · ' + AA.fmt.dt(l.createdAt) + ' 신청과 메모·처리 기록이 서버에서 지워집니다. 되돌릴 수 없습니다.', ok: '지우기', danger: true }).then(function (yes) {
+        AA.confirm({ title: '이 신청을 지울까요?', msg: l.name + ' · ' + AA.fmt.dt(l.createdAt) + ' 신청과 메모·통화 기록·처리 기록이 서버에서 지워집니다. 되돌릴 수 없습니다.', ok: '지우기', danger: true }).then(function (yes) {
           if (!yes) return;
           AA.leads.remove(id).then(function () { AA.drawer.close(true); AA.toast('신청을 지웠습니다'); AA.rerender(); }, fail);
         });
@@ -502,13 +672,45 @@
       'lead-nav': function (el) { openLead(el.getAttribute('data-id')); },
     },
   };
+  // 대시보드에서 연 서랍도 같은 동작을 쓴다
+  ['lead-set', 'lead-phone', 'lead-memo', 'cs-kind', 'cs-add', 'cs-del', 'lead-del', 'lead-nav'].forEach(function (k) { AA.views.dashboard.on[k] = AA.views.leads.on[k]; });
   var qT = 0;
   var revealed = {};
+  var cs = { kind: 'call' };
+  var NOTE_KIND = AA.leads.NOTE_KIND;
+  var SUGGEST = { call: 'contacted', missed: 'contacted', recall: 'contacted', booked: 'done' };
+  /** 결과 종류에 맞는 상태 제안(체크 상자). 이미 그 상태거나, 완료를 연락함으로 되돌리게 되면 묻지 않는다 */
+  function suggestHtml(l, kind) {
+    var to = SUGGEST[kind];
+    if (!to || l.status === to || (l.status === 'done' && to === 'contacted')) return '<span class="ad-field__hint">상태는 그대로 둡니다(지금 ‘' + esc(STATUS[l.status]) + '’).</span>';
+    return '<label class="ad-checkline"><input class="ad-check" type="checkbox" id="cs-st"' + (l.status === 'spam' ? '' : ' checked') + '> 상태도 ‘' + esc(STATUS[to]) + '’(으)로 바꾸기</label>';
+  }
   var AUDIT_T = {
     inqStatus: function (a) { return '‘' + String(a.note || '').split(' ').slice(1).join(' ') + '’(으)로 바꿈'; },
     inqMemo: function () { return '메모 저장'; },
     inqPhone: function () { return '연락처 열람'; },
+    inqNote: function (a) { return '통화 기록 · ' + String(a.note || '').split(' ').slice(1).join(' '); },
+    inqNoteDel: function () { return '통화 기록 지움'; },
   };
+  function csHtml(l) {
+    var notes = (l.notes || []).slice().reverse();
+    var today = AA.kst().ymd;
+    return '<div class="ad-cs" data-id="' + esc(l.id) + '"><p class="ad-block-t">통화 기록</p>' +
+      '<div class="ad-seg ad-cs__kinds" role="group" aria-label="통화 결과">' + ['call', 'missed', 'recall', 'booked'].map(function (k) {
+        return '<button class="ad-seg__b" type="button" data-act="cs-kind" data-k="' + k + '" aria-pressed="' + (cs.kind === k) + '">' + esc(NOTE_KIND[k]) + '</button>';
+      }).join('') + '</div>' +
+      '<div class="ad-cs__form"><label class="ad-field ad-cs__text"><span class="ad-field__label">내용</span><textarea class="ad-textarea" id="cs-text" rows="2" maxlength="500" placeholder="예: 임플란트 상담 원함, 토요일 오전 가능(환자에게 보이지 않습니다)"></textarea></label>' +
+      '<label class="ad-field ad-cs__next"><span class="ad-field__label" id="cs-next-l">' + (cs.kind === 'recall' ? '다시 연락할 날' : '다시 연락할 날 <small>선택</small>') + '</span><input class="ad-input" type="date" id="cs-next" min="' + esc(today) + '" aria-labelledby="cs-next-l"></label></div>' +
+      '<div class="ad-cs__foot"><span data-cs-sug>' + suggestHtml(l, cs.kind) + '</span><button class="ad-btn ad-btn--ink ad-btn--sm" type="button" data-act="cs-add" data-id="' + esc(l.id) + '">기록 남기기</button></div>' +
+      (notes.length ? '<ol class="ad-cs__list">' + notes.map(function (n) {
+        var due = n.next && n.next <= today && (l.status === 'new' || l.status === 'contacted') && n === notes[0];
+        return '<li class="ad-cs__item"><p class="ad-cs__meta"><span class="ad-badge' + (n.kind === 'booked' ? ' ad-badge--done' : n.kind === 'missed' ? ' ad-badge--spam' : n.kind === 'recall' ? ' ad-badge--contacted' : '') + '">' + esc(NOTE_KIND[n.kind] || n.kind) + '</span>' +
+          '<time class="tnum" datetime="' + esc(n.at) + '">' + esc(AA.fmt.dt(n.at)) + '</time><span class="muted">' + esc(n.by || '') + '</span>' +
+          '<button class="ad-linkbtn ad-cs__del" type="button" data-act="cs-del" data-id="' + esc(l.id) + '" data-nid="' + esc(n.id) + '" aria-label="' + esc(AA.fmt.dt(n.at) + ' 통화 기록 지우기') + '">지우기</button></p>' +
+          (n.text ? '<p class="ad-cs__t">' + esc(n.text) + '</p>' : '') +
+          (n.next ? '<p class="ad-cs__next' + (due ? ' is-due' : '') + '">' + icon('clock') + '다시 연락할 날 ' + esc(AA.fmt.date(n.next)) + (due ? ' · 오늘 할 일' : '') + '</p>' : '') + '</li>';
+      }).join('') + '</ol>' : '<p class="muted ad-cs__none">아직 남긴 통화 기록이 없습니다.</p>') + '</div>';
+  }
   function leadBody(l) {
     var sc = AA.leads.sc(l.selfcheckResult);
     var from = AA.leads.from(l);
@@ -519,22 +721,25 @@
     var hist = [{ at: l.createdAt, t: '신청 접수 · 홈페이지' + (l.test ? '(시험 접수 화면)' : '') }]
       .concat((audits || []).filter(function (a) { return AUDIT_T[a.action]; }).map(function (a) { return { at: a.at, t: AUDIT_T[a.action](a) + ' · ' + (a.actor || '') }; }))
       .sort(function (a, b) { return Date.parse(a.at) - Date.parse(b.at); });
+    var u = l.utm || {};
     return '<div class="ad-lead__top">' + statusBadge(l.status) + (l.test ? '<span class="ad-badge ad-badge--example">시험 신청</span>' : '') +
       '<span class="muted tnum">' + esc(AA.fmt.dt(l.createdAt)) + ' · ' + esc(AA.fmt.rel(l.createdAt)) + '</span></div>' +
       '<div><p class="ad-block-t">연락처</p><p class="ad-phone"><span class="ad-phone__no">' + esc(phoneStr || '—') + '</span>' +
       (canReveal && !shown ? '<button class="ad-btn ad-btn--line ad-btn--sm" type="button" data-act="lead-phone" data-id="' + esc(l.id) + '">' + icon('eye') + '번호 보기</button>' : '') +
       (shown ? '<a class="ad-btn ad-btn--ink ad-btn--sm" href="tel:' + esc(l.phoneDigits) + '">' + icon('phone') + '전화 걸기</a>' : '') + '</p>' +
       '<p class="ad-field__hint">' + (shown ? '번호를 열어 본 기록이 남았습니다.' : '번호를 열면 열람 기록이 남습니다.') + (l.contactTime ? ' 희망 연락 시간: ' + esc(l.contactTime) : '') + '</p></div>' +
+      csHtml(l) +
       '<div><p class="ad-block-t">상태 바꾸기</p><div class="ad-statusbar" role="group" aria-label="처리 상태">' + STATUS_ORDER.map(function (s) {
         return '<button type="button" aria-pressed="' + (l.status === s) + '" data-act="lead-set" data-id="' + esc(l.id) + '" data-s="' + s + '">' + esc(STATUS[s]) + '</button>';
       }).join('') + '</div></div>' +
       '<dl class="ad-dl"><div><dt>이름</dt><dd>' + esc(l.name) + '</dd></div><div><dt>진료 분야</dt><dd>' + esc(l.subject === '미정' ? '잘 모르겠어요' : l.subject || '선택 안 함') + '</dd></div>' +
       '<div><dt>신청 위치</dt><dd>' + esc(AA.leads.where(l)) + '</dd></div><div><dt>들어온 길</dt><dd>' + esc(from.label) + (from.ai ? ' <span class="ad-badge ad-badge--ink">AI 검색</span>' : '') + '</dd></div>' +
+      (u.utm_source ? '<div><dt>홍보 링크 값</dt><dd class="t-cell-sm">' + esc([u.utm_source, u.utm_medium, u.utm_campaign, u.utm_content].filter(Boolean).join(' · ')) + '</dd></div>' : '') +
       '<div><dt>신청 번호</dt><dd class="tnum">' + esc(l.id) + '</dd></div></dl>' +
       '<div><p class="ad-block-t">문의 내용</p>' + (l.message ? '<p class="ad-quote">' + esc(l.message) + '</p>' : '<p class="muted">적지 않았습니다.</p>') + '</div>' +
       (sc ? '<div><p class="ad-block-t">2분 자가진단 결과</p><div class="ad-sc-card"><p class="ad-sc-card__head">' + (sc.area ? '<span class="ad-sc-card__area">' + esc(sc.area) + '</span>' : '') + lvlHtml(sc) + (sc.age ? '<span class="muted">' + esc(sc.age) + '</span>' : '') + '</p><p class="muted" style="font-size:14px">' + esc(sc.text) + '</p>' +
         '<p class="ad-field__hint" style="margin-top:6px">자가진단은 진단이 아닙니다. 통화할 때 불편한 곳을 먼저 여쭤보는 데 참고하세요.</p></div></div>' : '') +
-      '<div><label class="ad-block-t" for="lead-memo" style="display:block">병원 메모</label><textarea class="ad-textarea" id="lead-memo" rows="3" maxlength="1000" placeholder="통화 내용·예약 날짜 등(환자에게 보이지 않습니다)">' + esc(l.memo) + '</textarea>' +
+      '<div><label class="ad-block-t" for="lead-memo" style="display:block">병원 메모</label><textarea class="ad-textarea" id="lead-memo" rows="3" maxlength="1000" placeholder="늘 보이는 한 칸 메모(환자에게 보이지 않습니다)">' + esc(l.memo) + '</textarea>' +
       '<p style="margin-top:8px"><button class="ad-btn ad-btn--line ad-btn--sm" type="button" data-act="lead-memo" data-id="' + esc(l.id) + '">메모 저장</button></p></div>' +
       '<div><p class="ad-block-t">처리 기록</p><ol class="ad-timeline">' + hist.map(function (h) { return '<li><time datetime="' + esc(h.at) + '">' + esc(AA.fmt.dt(h.at)) + '</time>' + esc(h.t) + '</li>'; }).join('') + '</ol>' +
       (audits ? '' : '<p class="ad-field__hint">처리 기록을 불러오는 중…</p>') + '</div>' +
@@ -554,6 +759,7 @@
   function openLead(id) {
     var l = AA.leads.get(id);
     if (!l) { AA.toast('신청을 찾을 수 없습니다'); return; }
+    cs.kind = l.status === 'new' ? 'call' : 'recall';
     AA.drawer.open({ eyebrow: '상담 신청 · ' + AA.fmt.date(l.createdAt), title: l.name + ' · ' + (l.subject === '미정' ? '잘 모르겠어요' : l.subject || '분야 미선택'), html: leadBody(l), foot: leadFoot(l), onClose: function () { AA.rerender(); } });
     AA.leads.loadAudits(id).then(function () { refreshLead(id); }, function (e) { if (e && e.message === 'login') fail(e); });
   }
@@ -564,8 +770,12 @@
     if (!l || !AA.drawer.el) return;
     var ta = d.getElementById('lead-memo');
     var typed = ta && ta.value !== l.memo ? ta.value : null; // 쓰던 메모는 다시 그려도 지우지 않는다
+    var ct = d.getElementById('cs-text'); var ctv = ct ? ct.value : '';
+    var cn = d.getElementById('cs-next'); var cnv = cn ? cn.value : '';
     AA.drawer.setBody(leadBody(l), focusSel);
     if (typed != null) { var ta2 = d.getElementById('lead-memo'); if (ta2) ta2.value = typed; }
+    var ct2 = d.getElementById('cs-text'); if (ct2 && ctv) ct2.value = ctv;
+    var cn2 = d.getElementById('cs-next'); if (cn2 && cnv) cn2.value = cnv;
     AA.drawer.setFoot(leadFoot(l));
     AA.refreshBadges();
   }

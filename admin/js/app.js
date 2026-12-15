@@ -57,6 +57,8 @@
     var who = AA.who();
     if (n) n.textContent = who;
     if (a) a.textContent = who.charAt(0).toUpperCase() || '관';
+    var r = $('ad-role');
+    if (r) r.textContent = AA.ROLE_NAME[AA.role()] || '';
   }
   function start() {
     var lg = $('ad-login');
@@ -66,7 +68,9 @@
     main.hidden = false;
     skipTo('ad-main');
     showUser();
-    var open = function () { AA.render({ top: true }); tick(); focusH1(); AA.leads.load(); };
+    AA.applyRole();
+    // 편집자는 상담 신청을 보지 않는다(서버도 거절) — 목록을 부르지 않는다
+    var open = function () { AA.render({ top: true }); tick(); focusH1(); if (!AA.isEditor()) AA.leads.load(); };
     // 고친 내용(콘텐츠·사이트 설정)은 서버에 있다 — 화면을 그리기 전에 먼저 불러온다(js/sync.js)
     var withSync = function () {
       main.innerHTML = '<p class="ad-loading">저장된 내용을 불러오는 중…</p>';
@@ -88,8 +92,8 @@
           w.addEventListener('hashchange', function () { if (!AA.session.on()) return; AA.drawer.close(true); AA.render(); });
           w.setInterval(tick, 60000);
           // 새 상담 신청 확인: 1분마다(창을 보고 있을 때만), 다른 창에 다녀왔을 때도 한 번
-          w.setInterval(function () { if (AA.session.on() && !d.hidden) AA.leads.load(true); }, POLL);
-          d.addEventListener('visibilitychange', function () { if (!d.hidden && AA.session.on() && Date.now() - AA.leads.loadedAt > POLL / 2) AA.leads.load(true); });
+          w.setInterval(function () { if (AA.session.on() && !d.hidden && !AA.isEditor()) AA.leads.load(true); }, POLL);
+          d.addEventListener('visibilitychange', function () { if (!d.hidden && AA.session.on() && !AA.isEditor() && Date.now() - AA.leads.loadedAt > POLL / 2) AA.leads.load(true); });
         }
         withSync();
       })

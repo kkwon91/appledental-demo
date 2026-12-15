@@ -33,6 +33,7 @@
     answers: 'apple_admin_answers', columns: 'apple_admin_columns', news: 'apple_admin_news', pricing: 'apple_admin_pricing',
     hours: 'apple_admin_hours', notice: 'apple_admin_notice', main: 'apple_admin_main',
     hospital: 'apple_admin_hospital', checks: 'apple_admin_checks', audit: 'apple_admin_audit', ui: 'apple_admin_ui',
+    popup: 'apple_admin_popup', promo: 'apple_admin_promo', notify: 'apple_admin_notify', // 12-15: 팝업(바로 반영)·홍보 링크·알림 설정 — 서버에 둔다(js/sync.js)
   };
   AA.store = {
     get: function (k, def) {
@@ -54,6 +55,13 @@
     set: function (v) { if (!v && AA.remote) AA.remote.clearToken(); },
   };
   AA.who = function () { return (AA.remote && AA.remote.who()) || '관리자'; };
+  // ── 역할 ── client(병원 담당자)·ops(운영 담당자) = 모든 메뉴 / editor(편집자) = 콘텐츠 초안만(서버도 같은 범위만 받는다)
+  AA.ROLE_NAME = { client: '관리자', ops: '운영 담당자', editor: '편집자' };
+  AA.EDITOR_ROUTES = ['doctors', 'clinics', 'answers', 'columns', 'news'];
+  AA.role = function () { return (AA.remote && AA.remote.role && AA.remote.role()) || 'client'; };
+  AA.isEditor = function () { return AA.role() === 'editor'; };
+  /** 이 역할이 열 수 있는 화면인가 */
+  AA.canSee = function (name) { return !AA.isEditor() || AA.EDITOR_ROUTES.indexOf(name) > -1; };
   /** 목록 내려받기 같은 기록(이 브라우저). 상담 신청의 상태 바꿈·메모·연락처 열람은 서버에 남는다(views-ops.js) */
   AA.audit = function (what, target) {
     var list = AA.store.get(AA.KEYS.audit, []);
@@ -473,11 +481,12 @@
   };
   // ── 라우터·화면 틀 ────────────────────────────────────────────────────────────
   AA.TITLES = {
-    dashboard: '대시보드', leads: '상담 신청', online: '온라인 상담', doctors: '의료진', clinics: '진료 페이지', answers: '질문 답 페이지',
-    columns: '건강정보·칼럼', news: '소식 게시판', reviews: '리뷰 활용(검토 전)', selfcheck: '자가진단 통계', conversion: '전환 개선', aeo: 'AI 검색 노출',
-    pricing: '비급여 진료비', hours: '진료시간·휴진', notice: '공지 띠배너', main: '메인 화면', hospital: '병원 정보',
+    dashboard: '대시보드', leads: '상담 신청', notify: '알림 설정', online: '온라인 상담', doctors: '의료진', clinics: '진료 페이지', answers: '질문 답 페이지',
+    columns: '건강정보·칼럼', news: '소식 게시판', reviews: '리뷰 활용(검토 전)', selfcheck: '자가진단 통계', conversion: '전환 개선', promo: '홍보 링크', aeo: 'AI 검색 성과표',
+    main: '메인 화면', popup: '팝업', notice: '공지 띠배너', hours: '진료시간·휴진', pricing: '비급여 진료비', hospital: '병원 정보', changes: '변경 기록',
   };
-  AA.ORDER = ['dashboard', 'leads', 'online', 'doctors', 'clinics', 'answers', 'columns', 'news', 'reviews', 'selfcheck', 'conversion', 'aeo', 'pricing', 'hours', 'notice', 'main', 'hospital'];
+  // 메뉴 묶음 순서(index.html 의 메뉴와 같은 순서) — 화면 머리의 번호(01·02…)도 이 순서
+  AA.ORDER = ['dashboard', 'leads', 'notify', 'online', 'doctors', 'clinics', 'answers', 'columns', 'news', 'reviews', 'selfcheck', 'conversion', 'promo', 'aeo', 'main', 'popup', 'notice', 'hours', 'pricing', 'hospital', 'changes'];
   AA.no = function (name) { var i = AA.ORDER.indexOf(name); return i < 0 ? '' : String(i + 1).padStart(2, '0'); };
   function parseQuery(q) {
     var o = {};
@@ -491,6 +500,7 @@
     if (i > -1) { q = h.slice(i + 1); h = h.slice(0, i); }
     var parts = h.split('/');
     var name = parts[0] && AA.views[parts[0]] ? parts[0] : 'dashboard';
+    if (!AA.canSee(name)) { name = AA.EDITOR_ROUTES[0]; parts = [name]; } // 편집자: 고객·설정·분석 화면은 열지 않는다
     return { name: name, param: decodeURIComponent(parts.slice(1).join('/') || ''), query: parseQuery(q) };
   };
   AA.go = function (hash) { if (w.location.hash === hash) AA.render(); else w.location.hash = hash; };
@@ -525,6 +535,8 @@
     var title = AA.TITLES[r.name] || '';
     var where = d.getElementById('ad-where');
     if (where) where.innerHTML = '관리자 / <b>' + esc(title) + '</b>';
+    var mt = d.getElementById('ad-menu-t');
+    if (mt) mt.textContent = title;
     d.title = title + ' | 관리자 | 부천 사과나무치과병원';
     AA.refreshBadges();
     AA.navClose(true);
@@ -539,15 +551,41 @@
   };
   /** 같은 화면 다시 그리기(스크롤·포커스 유지) */
   AA.rerender = function () { AA.render({ keep: true }); };
+  /** 메뉴 숫자 배지(처리할 건수) — 메뉴 버튼(좁은 화면)에는 보이는 메뉴의 합계 */
   AA.refreshBadges = function () {
-    Array.prototype.forEach.call(d.querySelectorAll('[data-count]'), function (el) {
-      var fn = AA.badges[el.getAttribute('data-count')];
+    var total = 0;
+    Array.prototype.forEach.call(d.querySelectorAll('.ad-nav [data-count]'), function (el) {
+      var key = el.getAttribute('data-count');
+      var fn = AA.badges[key];
       var n = 0;
       try { n = fn ? fn() : 0; } catch (e) { n = 0; }
+      var li = el.closest ? el.closest('li') : null;
+      if (li && li.hidden) n = 0;
+      total += n > 0 ? n : 0;
       el.textContent = n > 0 ? String(n) : '';
-      el.classList.toggle('is-hot', n > 0 && el.getAttribute('data-count') === 'leads');
-      if (n > 0) el.setAttribute('aria-label', n + '건'); else el.removeAttribute('aria-label');
+      el.classList.toggle('is-hot', n > 0 && key === 'leads');
+      var what = el.getAttribute('data-what') || '처리할 일';
+      if (n > 0) { el.setAttribute('aria-label', what + ' ' + n + '건'); el.setAttribute('title', what + ' ' + n + '건'); } else { el.removeAttribute('aria-label'); el.removeAttribute('title'); }
     });
+    var mn = d.getElementById('ad-menu-n');
+    if (mn) { mn.textContent = total > 0 ? String(total) : ''; if (total > 0) mn.setAttribute('aria-label', '처리할 일 ' + total + '건'); else mn.removeAttribute('aria-label'); }
+  };
+  /** 역할에 맞춰 메뉴를 거른다(편집자: 콘텐츠 묶음만). 로그인할 때 한 번 */
+  AA.applyRole = function () {
+    var ed = AA.isEditor();
+    Array.prototype.forEach.call(d.querySelectorAll('.ad-nav__a[data-route]'), function (a) {
+      var li = a.closest('li');
+      if (li) li.hidden = !AA.canSee(a.getAttribute('data-route'));
+    });
+    Array.prototype.forEach.call(d.querySelectorAll('.ad-nav__list'), function (ul) {
+      var any = Array.prototype.some.call(ul.children, function (li) { return !li.hidden; });
+      ul.hidden = !any;
+      var g = ul.getAttribute('aria-labelledby') ? d.getElementById(ul.getAttribute('aria-labelledby')) : null;
+      if (g) g.hidden = !any;
+    });
+    var br = d.querySelector('.ad-side__brand');
+    if (br) br.setAttribute('href', ed ? '#/' + AA.EDITOR_ROUTES[0] : '#/dashboard');
+    d.documentElement.classList.toggle('is-editor', ed);
   };
   // 좁은 화면(1099px 이하)의 메뉴 서랍: 열려 있는 동안 Tab 은 메뉴 안에서만 돌고, 뒤 화면(.ad-body)은 inert 로 막는다
   function navKey(e) {

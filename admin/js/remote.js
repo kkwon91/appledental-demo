@@ -33,6 +33,20 @@
     return tokenExp(t) > Date.now() ? t : '';
   }
   function who() { var v = mem.who; try { v = w.sessionStorage.getItem(WHO) || v; } catch (e) { /* 메모리 값 */ } return v || ''; }
+  /** 역할 — 서버가 서명한 열쇠 안에 들어 있다(사이트|아이디|역할|비밀번호 바꾼 때). 화면에 보일 메뉴를 고르는 데만 쓰고, 막는 일은 서버가 한다 */
+  function role() {
+    var t = token();
+    if (!t) return '';
+    try {
+      var b = String(t.split('.')[1] || '').replace(/-/g, '+').replace(/_/g, '/');
+      while (b.length % 4) b += '=';
+      var bin = w.atob(b);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var txt = w.TextDecoder ? new w.TextDecoder().decode(bytes) : bin;
+      return txt.split('|')[2] || 'client';
+    } catch (e) { return 'client'; }
+  }
   function clearToken() {
     mem = { t: '', who: '' };
     try { w.sessionStorage.removeItem(TOK); w.sessionStorage.removeItem(WHO); } catch (e) { /* 무시 */ }
@@ -43,6 +57,7 @@
     site: SITE,
     token: token,
     who: who,
+    role: role,
     clearToken: clearToken,
     /** 로그인 → {ok:true} | {ok:false, err:'wrong'|'locked'|'closed'|'origin'|'site'|…}. 연결 실패는 reject */
     login: function (id, pw) {

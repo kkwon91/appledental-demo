@@ -13,10 +13,10 @@
   var AA = w.AA;
   var esc = AA.esc;
 
-  var NAMES = ['doctors', 'clinics', 'answers', 'news', 'pricing', 'hours', 'notice', 'main', 'hospital', 'checks'];
-  var LABEL = { notice: '공지 띠배너', hours: '진료시간·휴진', doctors: '의료진', clinics: '진료 페이지', answers: '질문 답 페이지', news: '소식 게시판', pricing: '비급여 진료비', main: '메인 화면', hospital: '병원 정보' };
-  var ROUTE = { notice: 'notice', hours: 'hours', doctors: 'doctors', clinics: 'clinics', answers: 'answers', news: 'news', pricing: 'pricing', main: 'main', hospital: 'hospital' };
-  var KIND = { notice: 'live', hours: 'live', checks: 'note' };
+  var NAMES = ['doctors', 'clinics', 'answers', 'news', 'pricing', 'hours', 'notice', 'main', 'hospital', 'checks', 'popup', 'promo', 'notify'];
+  var LABEL = { notice: '공지 띠배너', hours: '진료시간·휴진', doctors: '의료진', clinics: '진료 페이지', answers: '질문 답 페이지', news: '소식 게시판', pricing: '비급여 진료비', main: '메인 화면', hospital: '병원 정보', popup: '팝업', promo: '홍보 링크', notify: '알림 설정', checks: '병원 확인 필요' };
+  var ROUTE = { notice: 'notice', hours: 'hours', doctors: 'doctors', clinics: 'clinics', answers: 'answers', news: 'news', pricing: 'pricing', main: 'main', hospital: 'hospital', popup: 'popup', promo: 'promo', notify: 'notify' };
+  var KIND = { notice: 'live', hours: 'live', popup: 'live', checks: 'note', promo: 'note', notify: 'note' };
   var byStoreKey = {};
   NAMES.forEach(function (n) { byStoreKey[AA.KEYS[n]] = n; });
 
@@ -94,7 +94,7 @@
       return S;
     });
   };
-  S.clear = function () { S.docs = {}; S.request = null; S.loaded = false; S.failed = {}; seq = {}; sent = {}; chain = {}; paint(); };
+  S.clear = function () { S.docs = {}; S.request = null; S.loaded = false; S.failed = {}; seq = {}; sent = {}; chain = {}; PROV.rows = null; PROV.t = 0; paint(); };
   S.dirty = function () { return NAMES.some(function (n) { return S.docs[n] && S.docs[n].dirty; }); };
   /** 홈페이지 반영을 기다리는 메뉴(이름표) */
   S.pending = function () {
@@ -117,6 +117,7 @@
     var tail = extra ? ' ' + esc(extra) : '';
     if (kind(n) === 'live') return '이 화면에서 저장하면 <b>홈페이지에 바로 반영</b>됩니다(길어도 1분).' + tail;
     if (S.pending().indexOf(n) > -1) {
+      if (AA.isEditor()) return '<b>초안 저장됨 · 홈페이지 반영 대기</b> — 편집자가 고친 내용은 관리자가 확인하고 반영 요청을 보낸 뒤 홈페이지에 나갑니다.' + tail;
       return '<b>홈페이지 반영 대기</b> — 저장한 내용은 운영 담당자가 확인한 뒤 홈페이지에 반영합니다. ' +
         (requested(n) ? '반영 요청을 보냈습니다(' + esc(when(S.request.at)) + ').' : '<button class="ad-linkbtn" type="button" data-act="pub-open">반영 요청 보내기</button>') + tail;
     }
@@ -124,8 +125,51 @@
     return '이 화면에서 저장한 내용은 운영 담당자가 확인한 뒤 홈페이지에 반영합니다. 다 고친 뒤 ‘반영 요청 보내기’를 눌러 주세요.' + tail;
   }
   AA.pubNote = function (n, extra) {
-    return '<p class="ad-note" data-pub-note="' + esc(n) + '"' + (extra ? ' data-pub-extra="' + esc(extra) + '"' : '') + '><span>' + AA.icon('info') + '</span><span data-pub-text>' + noteInner(n, extra) + '</span></p>';
+    return '<p class="ad-note" data-pub-note="' + esc(n) + '"' + (extra ? ' data-pub-extra="' + esc(extra) + '"' : '') + '><span>' + AA.icon('info') + '</span><span data-pub-text>' + noteInner(n, extra) + '</span></p>' + AA.provenance(n);
   };
+
+  // ── 작성 기록(처음 쓴 사람·고친 사람·때) — 서버 변경 기록(auditList)에서 이 메뉴의 저장 줄만 모은다 ─────────────
+  var PROV = { rows: null, t: 0, busy: false, more: false, err: false };
+  /** 서버 변경 기록(최근 300줄)을 불러 1분 기억 → Promise<rows> */
+  S.audits = function (force) {
+    if (!force && PROV.rows && Date.now() - PROV.t < 60000) return Promise.resolve(PROV.rows);
+    if (PROV.busy) return PROV.busy;
+    PROV.busy = AA.remote.admin('auditList', { n: 300 }).then(function (r) {
+      PROV.rows = r.audits || []; PROV.more = !!r.more; PROV.t = Date.now(); PROV.busy = false; PROV.err = false;
+      return PROV.rows;
+    }, function (e) { PROV.busy = false; PROV.err = true; if (e && e.message === 'login' && AA.sessionExpired) AA.sessionExpired(); throw e; });
+    return PROV.busy;
+  };
+  S.auditsMore = function () { return PROV.more; };
+  function provBody(n) {
+    if (PROV.err && !PROV.rows) return '<p class="muted">작성 기록을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.</p>';
+    if (!PROV.rows) return '<p class="muted">불러오는 중…</p>';
+    var rows = PROV.rows.filter(function (r) { return r.action === 'cfgSet' && String(r.note || '').split(' ')[0] === n; });
+    var x = S.docs[n] || {};
+    var first = rows[rows.length - 1];
+    var last = rows[0];
+    var who = function (r) { return r ? esc(r.actor || '—') + ' · ' + esc(when(r.at)) : '—'; };
+    return '<dl class="ad-dl ad-prov__dl">' +
+      '<div><dt>처음 작성</dt><dd>홈페이지를 만들 때 운영 담당자가 병원 자료로 썼습니다</dd></div>' +
+      '<div><dt>관리자에서 처음 고침</dt><dd>' + (first ? who(first) : '아직 고친 적이 없습니다') + '</dd></div>' +
+      '<div><dt>마지막으로 고침</dt><dd>' + (last ? who(last) + (String(last.note).indexOf('되돌림') > -1 ? ' (원래대로 되돌림)' : '') : '—') + '</dd></div>' +
+      (kind(n) === 'build' ? '<div><dt>홈페이지 반영</dt><dd>' + (x.pub ? esc(when(x.pub)) + '에 저장한 판까지 반영' : '아직 반영한 판이 없습니다') + '</dd></div>' : '') +
+      '</dl>' +
+      (rows.length > 1 ? '<ol class="ad-timeline ad-prov__list">' + rows.slice(0, 8).map(function (r) { return '<li><time datetime="' + esc(r.at) + '">' + esc(when(r.at)) + '</time>' + esc(r.actor || '—') + (String(r.note).indexOf('되돌림') > -1 ? ' · 원래대로 되돌림' : ' · 저장') + '</li>'; }).join('') + '</ol>' : '') +
+      (rows.length > 8 ? '<p class="ad-field__hint">그 앞의 기록 ' + (rows.length - 8) + '줄은 ‘변경 기록’ 화면에서 봅니다.</p>' : '') +
+      (PROV.more ? '<p class="ad-field__hint">최근 기록 300줄 안에서 찾았습니다.</p>' : '');
+  }
+  AA.provenance = function (n) {
+    return '<details class="ad-prov" data-prov="' + esc(n) + '"><summary class="ad-prov__sum">작성 기록 <span class="muted">처음 쓴 사람·고친 사람·때</span></summary><div class="ad-prov__body" data-prov-body></div></details>';
+  };
+  function fillProv(el) {
+    var b = el.querySelector('[data-prov-body]');
+    var n = el.getAttribute('data-prov');
+    if (!b) return;
+    b.innerHTML = provBody(n);
+    S.audits().then(function () { b.innerHTML = provBody(n); }, function () { b.innerHTML = provBody(n); });
+  }
+  d.addEventListener('toggle', function (e) { var t = e.target; if (t && t.classList && t.classList.contains('ad-prov') && t.open) fillProv(t); }, true);
 
   /** 위쪽 막대의 저장·반영 상태 + 화면에 떠 있는 안내 띠 다시 그리기 */
   function paint() {
@@ -139,6 +183,7 @@
       else if (pend.length) { txt = '홈페이지 반영 대기 ' + pend.length; cls = 'is-pend'; }
       b.hidden = !txt;
       b.textContent = txt;
+      if (cls === 'is-pend') b.innerHTML = '<span class="ad-top__pub-k">홈페이지</span>반영 대기 ' + pend.length; // 좁은 화면에서는 '반영 대기 n'
       b.className = 'ad-top__pub' + (cls ? ' ' + cls : '');
     }
     Array.prototype.forEach.call(d.querySelectorAll('[data-pub-note]'), function (p) {
@@ -156,15 +201,16 @@
       var x = S.docs[n];
       return '<li><a href="#/' + esc(ROUTE[n] || n) + '" data-act="drawer-close"><b>' + esc(LABEL[n] || n) + '</b></a><span class="t-cell-sm">' + (x.v == null ? '원래대로 되돌림 · ' : '') + esc(when(x.dirty ? x.at : x.rev)) + (x.by ? ' · ' + esc(x.by) : '') + (requested(n) ? ' · 요청함' : '') + '</span></li>';
     }).join('');
-    return '<p class="ad-note"><span>' + AA.icon('info') + '</span><span>공지 띠배너와 진료시간·휴진일은 저장하면 홈페이지에 바로 반영됩니다. 아래 메뉴는 검색과 AI가 읽는 본문·구조화 데이터까지 함께 바뀌어야 해서, 운영 담당자가 내용을 확인한 뒤 홈페이지를 다시 만들어 반영합니다.</span></p>' +
+    return '<p class="ad-note"><span>' + AA.icon('info') + '</span><span>공지 띠배너·팝업·진료시간·휴진일은 저장하면 홈페이지에 바로 반영됩니다. 아래 메뉴는 검색과 AI가 읽는 본문·구조화 데이터까지 함께 바뀌어야 해서, 운영 담당자가 내용을 확인한 뒤 홈페이지를 다시 만들어 반영합니다.</span></p>' +
       (pend.length ? '<ul class="ad-publist">' + rows + '</ul>' : '<p class="muted" style="margin:14px 0">반영을 기다리는 변경이 없습니다.</p>') +
       (q ? '<p class="ad-field__hint" style="margin-top:10px">마지막 반영 요청: ' + esc(when(q.at)) + ' · ' + esc(q.by || '') + (q.memo ? ' · “' + esc(q.memo) + '”' : '') + '</p>' : '') +
-      (pend.length ? '<label class="ad-field" style="margin-top:14px"><span class="ad-field__label">운영 담당자에게 남길 말 <small>선택</small></span><textarea class="ad-textarea" id="pub-memo" rows="3" maxlength="500" placeholder="예: 11월 20일부터 적용해 주세요"></textarea></label>' : '');
+      (pend.length && !AA.isEditor() ? '<label class="ad-field" style="margin-top:14px"><span class="ad-field__label">운영 담당자에게 남길 말 <small>선택</small></span><textarea class="ad-textarea" id="pub-memo" rows="3" maxlength="500" placeholder="예: 11월 20일부터 적용해 주세요"></textarea></label>' : '');
   }
   AA.actions['pub-open'] = function () {
+    var canSend = S.pending().length && !AA.isEditor(); // 편집자는 반영 요청(승인)을 보내지 않는다 — 서버도 거절한다
     AA.drawer.open({
-      eyebrow: '홈페이지 반영', title: '반영을 기다리는 변경', html: drawerHtml(),
-      foot: S.pending().length ? '<button class="ad-btn ad-btn--line" type="button" data-act="drawer-close">닫기</button><button class="ad-btn ad-btn--ink" type="button" data-act="pub-send">반영 요청 보내기</button>' : '<button class="ad-btn ad-btn--line" type="button" data-act="drawer-close">닫기</button>',
+      eyebrow: '홈페이지 반영', title: '반영을 기다리는 변경', html: drawerHtml() + (AA.isEditor() && S.pending().length ? '<p class="ad-note" style="margin-top:12px"><span>' + AA.icon('lock') + '</span><span>편집자 계정은 반영 요청을 보낼 수 없습니다. 관리자가 확인하고 보냅니다.</span></p>' : ''),
+      foot: canSend ? '<button class="ad-btn ad-btn--line" type="button" data-act="drawer-close">닫기</button><button class="ad-btn ad-btn--ink" type="button" data-act="pub-send">반영 요청 보내기</button>' : '<button class="ad-btn ad-btn--line" type="button" data-act="drawer-close">닫기</button>',
     });
   };
   AA.actions['pub-send'] = function (el) {

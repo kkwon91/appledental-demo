@@ -32,7 +32,7 @@
         if (e && e.message === 'login') { if (AA.sessionExpired) AA.sessionExpired(); return; }
         self.state[n] = 'error';
       }).then(function () {
-        var on = AA.route && (AA.route.name === 'selfcheck' || AA.route.name === 'conversion');
+        var on = AA.route && (AA.route.name === 'selfcheck' || AA.route.name === 'conversion' || AA.route.name === 'dashboard' || AA.route.name === 'promo');
         if (on && AA.session.on()) AA.rerender();
       });
     },
@@ -71,14 +71,14 @@
       var S = AA.seed.selfcheck || {};
       var n = su.n;
       AA.stats.load(n);
-      var head = AA.head({ no: AA.no('selfcheck'), eyebrow: '성과', title: '자가진단 통계',
+      var head = AA.head({ no: AA.no('selfcheck'), eyebrow: '분석', title: '자가진단 통계',
         lead: '2분 치아 자가진단을 몇 번 시작하고 마쳤는지, 어떤 결과가 나왔고 상담 신청까지 이어졌는지 봅니다.',
         actions: AA.siteLink('/self-check/', '자가진단 해 보기') }) +
         note('자가진단은 이름·연락처를 받지 않습니다. 고른 곳·결과 단계·연령대만 횟수로 세며, 어느 방문자인지와 이어지지 않습니다.') + filters('sc-n', n);
       var R = AA.stats.get(n);
       if (!R) return head + waiting(n, 'sc');
       var sc = R.sc || {};
-      var days = dates(n).map(function (date) { var x = (sc.daily || {})[date] || {}; return { date: date, starts: x.s || 0, completes: x.c || 0 }; });
+      var days = dates(n).map(function (date) { var x = (sc.daily || {})[date] || {}; return { date: date, starts: x.s || 0, completes: x.c || 0, q: x.q || 0, rp: x.rp || 0 }; });
       var starts = AA.sum(days, function (x) { return x.starts; });
       var completes = AA.sum(days, function (x) { return x.completes; });
       var al = sc.al || {};
@@ -91,12 +91,27 @@
       var leads = AA.leads.all().filter(function (l) { return !l.test && l.status !== 'spam' && l.selfcheckResult && AA.inLast(l.createdAt, n); });
       var urgentLeads = leads.filter(function (l) { var s = AA.leads.sc(l.selfcheckResult); return s && s.level === 'urgent'; }).length;
       var ord = AA.chart.colors().ord;
+      // ── 자가진단 → 진료 연결(같은 기간의 수를 나란히: 진단 기록은 방문자와 이어지지 않으므로 사람 단위로 잇지 않는다) ──
+      var hasNote = function (l, kinds) { return (l.notes || []).some(function (x) { return kinds.indexOf(x.kind) > -1; }); };
+      var reachedL = leads.filter(function (l) { return l.status === 'contacted' || l.status === 'done' || hasNote(l, ['call', 'booked']); }).length;
+      var bookedL = leads.filter(function (l) { return l.status === 'done' || hasNote(l, ['booked']); }).length;
+      var qN = AA.sum(days, function (x) { return x.q; });
+      var rpN = AA.sum(days, function (x) { return x.rp; });
+      var link = '<section class="ad-card ad-sec" aria-labelledby="sc-link-t"><div class="ad-card__head"><div><h2 class="ad-card__title" id="sc-link-t">자가진단에서 진료까지</h2>' +
+        '<p class="ad-card__sub">최근 ' + n + '일 · 자가진단 기록은 누구인지 모르게 세므로, 사람마다 이어 보지 않고 같은 기간의 수를 나란히 놓았습니다</p></div></div>' +
+        funnelHtml([
+          { k: '결과까지 본 사람', s: '자가진단을 끝까지 마친 수(10분 안에 다시 한 것은 한 사람으로)', v: completes },
+          { k: '결과를 붙인 상담 신청', s: '신청서에 자가진단 결과를 담아 보낸 신청(시험·스팸 제외)', v: leads.length },
+          { k: '연락이 닿음', s: '상태가 연락함·완료이거나 ‘통화함·예약 완료’ 통화 기록이 있는 신청', v: reachedL },
+          { k: '예약 완료', s: '‘예약 완료’ 통화 기록이 있거나 상태가 완료인 신청', v: bookedL },
+        ]) +
+        '<p class="ad-card__foot">따로 센 진단: 시작하고 30초 안에 끝난 진단 ' + AA.num(qN) + '회(시험으로 보고 위 수에서 뺐습니다) · 같은 브라우저가 10분 안에 다시 한 진단 ' + AA.num(rpN) + '회(한 사람으로 셌습니다). 두 표시는 2026년 12월 15일 기록부터 붙습니다.</p></section>';
       var html = head +
         '<div class="ad-grid ad-grid--4 ad-sec">' +
         kpi('시작', AA.num(starts), '회', '불편한 곳과 연령대를 고른 횟수') +
         kpi('완료', AA.num(completes), '회', '완료율 ' + AA.pct(completes, starts)) +
         kpi('상담 신청으로 이어짐', AA.num(leads.length), '건', '결과를 신청서에 담아 보낸 신청' + (urgentLeads ? ' · 진료 권장 ' + urgentLeads + '건' : '')) +
-        kpi('바로 진료가 필요한 증상', AA.num(redTotal), '회', '하나라도 고르면 결과가 ‘진료 권장’') + '</div>';
+        kpi('바로 진료가 필요한 증상', AA.num(redTotal), '회', '하나라도 고르면 결과가 ‘진료 권장’') + '</div>' + link;
       if (!starts && !completes) {
         return html + emptyCard('자가진단 기록', '아직 기록이 없습니다', DEMO ? '실제 주소로 옮긴 뒤 방문자가 자가진단을 시작하면 여기에 하루 완료 수·결과 단계·불편한 곳별 결과가 그려집니다.' : '방문자가 자가진단을 시작하면 여기에 하루 완료 수·결과 단계·불편한 곳별 결과가 그려집니다.');
       }
@@ -133,9 +148,10 @@
     var ord = AA.chart.colors().ord;
     return '<div class="ad-funnel" role="list">' + steps.map(function (s, i) {
       var prev = i ? steps[i - 1].v : s.v;
-      var rate = prev ? Math.min(1, s.v / prev) : 0;
+      // 막대 길이는 첫 단계 기준(작은 수가 길게 보이지 않게) · 글자는 앞 단계 대비 비율
+      var rate = steps[0].v ? Math.min(1, s.v / steps[0].v) : 0;
       return '<div class="ad-funnel__row" role="listitem"><span class="ad-funnel__k">' + esc(s.k) + '<small>' + esc(s.s) + '</small></span>' +
-        '<span class="ad-funnel__track" aria-hidden="true"><span class="ad-funnel__fill" style="width:' + Math.max(1.5, (i ? rate : (s.v ? 1 : 0)) * 100).toFixed(1) + '%;background:' + ord[Math.min(i, 3)] + '"></span></span>' +
+        '<span class="ad-funnel__track" aria-hidden="true"><span class="ad-funnel__fill" style="width:' + (s.v ? Math.max(1.5, rate * 100) : 0).toFixed(1) + '%;background:' + ord[Math.min(i, 3)] + '"></span></span>' +
         '<span class="ad-funnel__v">' + AA.num(s.v) + '<small>' + (i ? '앞 단계의 ' + AA.pct(s.v, prev) : '기준') + '</small></span></div>';
     }).join('') + '</div>';
   }
@@ -292,7 +308,7 @@
     render: function () {
       var n = cu.n;
       AA.stats.load(n);
-      var head = AA.head({ no: AA.no('conversion'), eyebrow: '성과', title: '전환 개선',
+      var head = AA.head({ no: AA.no('conversion'), eyebrow: '분석', title: '전환 개선',
         lead: '방문자가 홈의 어느 구간까지 내려오고, 전화·네이버 예약·상담 신청으로 얼마나 이어지는지 봅니다.' }) +
         note('방문 횟수와 누른 버튼만 셉니다. 이름·연락처와 신청서에 적은 내용은 이 통계에 들어오지 않습니다. 병원 직원의 방문을 빼려면 그 브라우저에서 홈페이지 주소 뒤에 ?gm=off 를 한 번 붙여 여세요.') + filters('cv-n', n);
       var R = AA.stats.get(n);
