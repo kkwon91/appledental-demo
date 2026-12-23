@@ -411,20 +411,20 @@
       var list = all.filter(function (x) { return !nu.board || x.board === nu.board; });
       var bname = function (id) { return (boards.filter(function (b) { return b.id === id; })[0] || {}).name || id; };
       return AA.head({ no: AA.no('news'), eyebrow: '콘텐츠', title: '소식 게시판',
-        lead: '병원 소식·언론보도·학술행사·사회공헌·의료칼럼 게시판입니다. 홈 ‘병원 소식’ 칸에는 표시한 글 가운데 최신 글이 나가며, 전체회의·채용 같은 내부 글은 홈에 내보내지 않습니다.',
+        lead: '병원 소식·언론보도·학술행사·사회공헌·의료칼럼 게시판입니다. 글은 모두 이 홈페이지 안에 있어 홈페이지 주소를 옮겨도 그대로 볼 수 있습니다. 지금 홈 화면에는 소식 칸이 없어 ‘홈 노출’ 표시는 소식 칸을 다시 넣을 때 쓰입니다.',
         actions: '<button class="ad-btn ad-btn--line ad-btn--sm" type="button" data-act="news-monthly">' + icon('clock') + '진료안내 글 만들기</button><button class="ad-btn ad-btn--ink ad-btn--sm" type="button" data-act="news-new">' + icon('plus') + '새 글</button>' }) +
-        AA.pubNote('news', '새 글은 운영 담당자가 소식 페이지에 옮겨 싣습니다.') +
+        AA.pubNote('news', '새 글을 쓰고 반영 요청을 보내면 홈페이지에 글 쪽이 새로 생깁니다. 사진이 들어갈 글은 카카오톡 방으로 사진을 함께 보내 주세요.') +
         '<div class="ad-tabs" role="group" aria-label="게시판으로 거르기" style="margin-top:14px">' + [{ id: '', name: '전체' }].concat(boards).map(function (b) {
           var n = b.id ? all.filter(function (x) { return x.board === b.id; }).length : all.length;
           return '<button class="ad-tab" type="button" aria-pressed="' + (nu.board === b.id) + '" data-act="news-board" data-b="' + esc(b.id) + '">' + esc(b.name) + ' <span class="ad-tab__n">' + n + '</span></button>';
         }).join('') + '</div>' +
-        '<div class="ad-table-wrap"><table class="ad-table ad-table--cards"><thead><tr><th>날짜</th><th>게시판</th><th>제목</th><th>홈 노출</th><th>공개</th><th><span class="ad-sr">원문</span></th></tr></thead><tbody>' +
+        '<div class="ad-table-wrap"><table class="ad-table ad-table--cards"><thead><tr><th>날짜</th><th>게시판</th><th>제목</th><th>홈 노출</th><th>공개</th><th><span class="ad-sr">보기</span></th></tr></thead><tbody>' +
         list.map(function (x) {
           return '<tr class="no-check"><td data-label="날짜" class="tnum nw">' + esc(AA.fmt.dot(x.date)) + '</td><td data-label="게시판" class="nw">' + esc(bname(x.board)) + '</td>' +
             '<td class="cell-head t-wrap" data-label="제목"><span class="t-strong">' + esc(x.title) + '</span>' + (x.added ? ' <span class="ad-badge ad-badge--plain">새 글</span>' : '') + (x.internal ? ' <span class="ad-badge ad-badge--spam">내부 글</span>' : '') + (x.summary ? '<br><span class="t-cell-sm">' + esc(x.summary.length > 70 ? x.summary.slice(0, 69) + '…' : x.summary) + '</span>' : '') + '</td>' +
             '<td data-label="홈 노출">' + (x.internal ? '<span class="muted" title="내부 글은 홈에 나가지 않습니다">—</span>' : AA.switchHtml({ label: x.home ? '노출' : '안 함', checked: x.home, change: 'news-home', data: ' data-id="' + esc(x.id) + '" aria-label="' + esc(x.title) + ' 홈 노출"' })) + '</td>' +
             '<td data-label="공개">' + AA.switchHtml({ label: x.hidden ? '숨김' : '공개', checked: !x.hidden, change: 'news-show', data: ' data-id="' + esc(x.id) + '" aria-label="' + esc(x.title) + ' 공개"' }) + '</td>' +
-            '<td data-label="원문" class="nw">' + (x.url ? '<a class="ad-ext" href="' + esc(x.url) + '" target="_blank" rel="noopener">원문<span class="ad-sr"> (새 창)</span>' + icon('ext', 'ad-ico--sm') + '</a>' : '<span class="muted">새 글</span>') + '</td></tr>';
+            '<td data-label="보기" class="nw">' + (x.path ? AA.siteLink(x.path, '글 보기') : x.href ? '<a class="ad-ext" href="' + esc(x.href) + '" target="_blank" rel="noopener">기사 보기<span class="ad-sr"> (새 창)</span>' + icon('ext', 'ad-ico--sm') + '</a>' : '<span class="muted">' + (x.added ? '반영 전' : '—') + '</span>') + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     },
     on: {
