@@ -411,7 +411,7 @@
       var list = all.filter(function (x) { return !nu.board || x.board === nu.board; });
       var bname = function (id) { return (boards.filter(function (b) { return b.id === id; })[0] || {}).name || id; };
       return AA.head({ no: AA.no('news'), eyebrow: '콘텐츠', title: '소식 게시판',
-        lead: '병원 소식·언론보도·학술행사·사회공헌·의료칼럼 게시판입니다. 글은 모두 이 홈페이지 안에 있어 홈페이지 주소를 옮겨도 그대로 볼 수 있습니다. 지금 홈 화면에는 소식 칸이 없어 ‘홈 노출’ 표시는 소식 칸을 다시 넣을 때 쓰입니다.',
+        lead: '병원 소식·언론보도·학술행사·사회공헌·의료칼럼 게시판입니다. 병원 소식·학술행사·사회공헌 글은 이 홈페이지 안에 있고 언론보도·의료칼럼은 신문사 기사로 이어져, 옛 홈페이지가 없어져도 그대로 볼 수 있습니다. 지금 홈 화면에는 소식 칸이 없어 ‘홈 노출’ 표시는 소식 칸을 다시 넣을 때 쓰입니다.',
         actions: '<button class="ad-btn ad-btn--line ad-btn--sm" type="button" data-act="news-monthly">' + icon('clock') + '진료안내 글 만들기</button><button class="ad-btn ad-btn--ink ad-btn--sm" type="button" data-act="news-new">' + icon('plus') + '새 글</button>' }) +
         AA.pubNote('news', '새 글을 쓰고 반영 요청을 보내면 홈페이지에 글 쪽이 새로 생깁니다. 사진이 들어갈 글은 카카오톡 방으로 사진을 함께 보내 주세요.') +
         '<div class="ad-tabs" role="group" aria-label="게시판으로 거르기" style="margin-top:14px">' + [{ id: '', name: '전체' }].concat(boards).map(function (b) {
