@@ -377,8 +377,8 @@
       var DEMO = !!(w.AA_OPS && w.AA_OPS.demo);
       var kpis = '<div class="ad-grid ad-grid--4">' +
         '<a class="ad-kpi" href="#/leads?period=' + esc(p) + '"><p class="ad-kpi__label">상담 신청</p><p class="ad-kpi__value">' + inP.length + '<small>건</small></p>' +
-        '<p class="ad-kpi__sub">' + (inPrev ? esc(PV.label) + ' ' + inPrev.length + '건 · <span class="ad-delta ' + (delta >= 0 ? 'ad-delta--up' : 'ad-delta--down') + '">' + (delta >= 0 ? '▲ ' : '▼ ') + Math.abs(delta) + '건</span>' : '스팸·시험 신청은 세지 않습니다') + '</p></a>' +
-        '<a class="ad-kpi" href="#/selfcheck"><p class="ad-kpi__label">자가진단 결과까지 본 사람</p><p class="ad-kpi__value">' + (scDone == null ? (AA.stats.state[P.days] === 'error' ? '—' : '…') : AA.num(scDone)) + '<small>' + (scDone == null ? '' : '명') + '</small></p>' +
+        '<p class="ad-kpi__sub">' + (inPrev ? esc(PV.label) + ' ' + inPrev.length + '건' + (delta ? ' · <span class="ad-delta ' + (delta > 0 ? 'ad-delta--up' : 'ad-delta--down') + '">' + (delta > 0 ? '▲ ' : '▼ ') + Math.abs(delta) + '건</span>' : ' · 같음') : '스팸·시험 신청은 세지 않습니다') + '</p></a>' +
+        '<a class="ad-kpi" href="#/selfcheck"><p class="ad-kpi__label">자가진단 결과까지 본 사람</p><p class="ad-kpi__value' + (DEMO && scDone === 0 ? ' ad-kpi__value--un' : '') + '">' + (scDone == null ? (AA.stats.state[P.days] === 'error' ? '—' : '…') : DEMO && !scDone ? '<span class="ad-badge ad-badge--plain">미측정</span>' : AA.num(scDone)) + '<small>' + (scDone == null || (DEMO && !scDone) ? '' : '명') + '</small></p>' +
         '<p class="ad-kpi__sub">' + (DEMO && !scDone ? '시안 주소라 아직 기록을 모으지 않습니다' : '30초 안에 끝난 진단·10분 안 되풀이는 뺀 수') + '</p></a>' +
         '<a class="ad-kpi" href="#/leads?period=' + esc(p) + '"><p class="ad-kpi__label">자가진단 결과를 붙인 신청</p><p class="ad-kpi__value">' + scLeads.length + '<small>건</small></p>' +
         '<p class="ad-kpi__sub">' + (inP.length ? '이 기간 신청의 ' + AA.pct(scLeads.length, inP.length) : '이 기간 신청이 없습니다') + '</p></a>' +
@@ -414,13 +414,39 @@
           AA.chart.table('진료 분야별 신청', ['진료 분야', '신청'], subjRows.map(function (x) { return [x.label, x.value + '건']; }), [1])
           : AA.emptyHtml('이 기간 신청이 없습니다')) + '</section>';
 
+      // ── 자가진단(7일/전체) · 상담 단추(7일) · 홈페이지 고치기 ──
+      AA.stats.load(7); AA.stats.load(180);
+      var W7 = AA.stats.get(7); var ALL = AA.stats.get(180);
+      var un = '<span class="ad-badge ad-badge--plain">미측정</span>';
+      var seen = function (R0) { return !!(R0 && Object.keys(R0.daily || {}).length + Object.keys((R0.sc || {}).daily || {}).length); };
+      var cell = function (R0, n) { return DEMO && !n && !seen(R0) ? un : R0 ? '<b class="tnum">' + AA.num(n) + '</b>회' : '<span class="muted">불러오는 중…</span>'; };
+      var scSum = function (R0, k) { var dd = (R0 && R0.sc && R0.sc.daily) || {}; return Object.keys(dd).reduce(function (n, day) { return n + (dd[day][k] || 0); }, 0); };
+      var evSum = function (R0, k) { var dd = (R0 && R0.daily) || {}; return Object.keys(dd).reduce(function (n, day) { return n + (dd[day][k] || 0); }, 0); };
+      var linked = function (n) { return real.filter(function (l) { return l.selfcheckResult && (!n || AA.inLast(l.createdAt, n)); }).length; };
+      var miniTable = function (cap, cols, rows) {
+        return '<div class="ad-table-wrap"><table class="ad-table"><caption class="ad-sr">' + esc(cap) + '</caption><thead><tr>' + cols.map(function (c, i) { return '<th scope="col"' + (i ? ' class="num"' : '') + '>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+          rows.map(function (r) { return '<tr class="no-check">' + r.map(function (c, i) { return i ? '<td class="num">' + c + '</td>' : '<th scope="row">' + esc(c) + '</th>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
+      };
+      var scBox = '<section class="ad-card" aria-labelledby="dash-sc-t"><div class="ad-card__head"><div><h2 class="ad-card__title" id="dash-sc-t">자가진단</h2><p class="ad-card__sub">전체는 방문 기록을 보관하는 최근 180일</p></div><a class="ad-arrow ad-card__more" href="#/selfcheck">통계</a></div>' +
+        miniTable('자가진단', ['', '최근 7일', '전체'], [
+          ['시작', cell(W7, scSum(W7, 's')), cell(ALL, scSum(ALL, 's'))],
+          ['결과까지 봄', cell(W7, scSum(W7, 'c')), cell(ALL, scSum(ALL, 'c'))],
+          ['결과를 붙인 상담 신청', '<b class="tnum">' + linked(7) + '</b>건', '<b class="tnum">' + linked(0) + '</b>건'],
+        ]) + '</section>';
+      var btnBox = '<section class="ad-card" aria-labelledby="dash-btn-t"><div class="ad-card__head"><div><h2 class="ad-card__title" id="dash-btn-t">상담 단추</h2><p class="ad-card__sub">최근 7일 동안 누른 수</p></div><a class="ad-arrow ad-card__more" href="#/monitor/visits">방문 자세히</a></div>' +
+        miniTable('상담 단추', ['', '누른 수'], [['전화', 'call'], ['네이버 예약·플레이스', 'naver'], ['카카오톡', 'kakao'], ['상담 신청서를 봄', 'consult_open'], ['상담 신청을 마침', 'form_submit']].map(function (x) { return [x[0], cell(W7, evSum(W7, x[1]))]; })) + '</section>';
+      var fix = '<section class="ad-sec" aria-labelledby="dash-fix-t"><h2 class="ad-sec__t" id="dash-fix-t">홈페이지 고치기</h2><ul class="ad-quick">' + [['clinics', '진료 페이지', '제목·첫 문단·자주 묻는 질문'], ['main', '첫 화면', '제목·사진·구간 순서'], ['popup', '팝업', '휴진 알림·맨 위 공지 띠'], ['pricing', '비급여', '항목과 금액'], ['hours', '진료시간', '요일별 시간·휴진일'], ['hospital', '푸터', '주소·전화·사업자 정보']].map(function (x) {
+        return '<li><a class="ad-quick__a" href="#/' + x[0] + '"><b>' + x[1] + '</b><span>' + x[2] + '</span></a></li>';
+      }).join('') + '</ul></section>';
+
       return '<section class="ad-hello"><div><p class="ad-hello__date">' + esc(AA.fmt.full(now.ymd)) + ' · <span class="ad-dot ' + (st.state === 'open' ? 'ad-dot--green' : 'ad-dot--off') + '" aria-hidden="true"></span> ' + esc(st.long) + '</p>' +
         '<h1 class="ad-hello__title" id="ad-h1">' + esc(H.nameShort) + ' 홈페이지 관리</h1>' +
         '<p class="ad-hello__lead">' + (loaded ? '연락을 기다리는 신청 <b>' + waiting.length + '건</b>' + (old.length ? ', 그중 하루가 넘은 신청 <b>' + old.length + '건</b>' : '') + '입니다.' : '홈페이지로 들어온 상담 신청을 확인하고 연락 상태를 남기는 화면입니다.') + '</p></div>' +
         '<div class="ad-actions"><a class="ad-btn ad-btn--ink" href="#/leads?status=new">새 신청 처리하기</a></div></section>' +
         stateNote() + tiles + todo +
-        '<h2 class="ad-sec__t ad-sec" style="margin-bottom:0">기간별 숫자</h2>' + AA.periodBar('dash-p', p) + kpis +
+        '<h2 class="ad-sec__t ad-sec" style="margin-bottom:0">이용 현황</h2>' + AA.periodBar('dash-p', p) + kpis +
         '<div class="ad-grid ad-grid--2 ad-sec">' + trend + subj + '</div>' +
+        '<div class="ad-grid ad-grid--even ad-sec">' + scBox + btnBox + '</div>' + fix +
         (checks.length ? '<div class="ad-sec">' + checksPanel() + '</div>' : '');
     },
     on: Object.assign({

@@ -3,8 +3,7 @@
    - 팝업(popup): 저장하면 홈페이지에 바로 반영(서버 live 값 → 홈페이지 js/05-admin-bridge.js 가 구석의 작은 카드로 그린다)
    - 홍보 링크(promo): 관리자끼리만 나누는 값. 링크별 상담 신청 수 = 신청에 남은 utm 값이 링크와 같은 건(값이 없으면 세지 않는다)
    - 알림 설정(notify): 담당자 알림 받는 곳(서버 siteInfo, 가려서) · 신청자 접수 확인 문구(문자 발송은 서버에 아직 없다)
-   - 변경 기록(changes): 서버 변경 기록(auditList) 한 화면
-   - AI 검색 성과표(aeo): 관측마다 출처가 다르므로 따로 보인다. 잴 수 없는 칸은 '미측정' — 숫자를 지어내지 않는다 */
+   - 변경 기록(changes): 서버 변경 기록(auditList) 한 화면 */
 (function () {
   'use strict';
   var w = window;
@@ -106,8 +105,8 @@
     return AA.head({ no: AA.no('popup'), eyebrow: '홈페이지 설정', title: '팝업',
       lead: '홈페이지 구석에 작게 뜨는 알림입니다. 휴진·새 진료 시작처럼 기간이 정해진 소식에 씁니다. 첫 화면을 가리는 큰 창은 띄우지 않습니다 — PC는 오른쪽 아래 낮은 카드, 휴대폰은 아래 버튼 줄 바로 위 낮은 카드로 뜨고, 방문자가 닫거나 ‘오늘 하루 보지 않기’를 누를 수 있습니다.',
       actions: '<a class="ad-btn ad-btn--ink ad-btn--sm" href="#/popup/new">' + icon('plus') + '새 팝업</a>' }) +
-      AA.pubNote('popup') +
-      '<p class="ad-note" style="margin:10px 0 14px"><span>' + icon('info') + '</span><span>모든 쪽 맨 위의 어두운 띠는 <a class="ad-linkbtn" href="#/notice">공지 띠배너</a>에서 고칩니다. 할인·이벤트처럼 환자를 끌어들이는 문구는 쓸 수 없습니다.</span></p>' +
+      AA.popTabs('popup') + AA.pubNote('popup') +
+      '<p class="ad-field__hint" style="margin:10px 0 14px">할인·이벤트처럼 환자를 끌어들이는 문구는 쓸 수 없습니다.</p>' +
       '<p class="ad-count">전체 ' + n + '건 · 지금 보이는 중 ' + showing + '건' + (n >= POP_MAX ? ' · 최대 ' + POP_MAX + '건까지 둘 수 있습니다' : '') + '</p>' +
       boardTable('팝업 목록', ['번호', '제목', '종류', '보일 곳', '노출 기간', '상태', '고친 때'], items.map(function (x, i) {
         return { href: '#/popup/' + x.id, cells: [String(n - i), esc(x.title || '(제목 없음)'), esc(KIND_NAME[x.kind] || ''), esc(x.where === 'all' ? '모든 쪽' : '홈'), '<span class="tnum nw">' + esc(popPeriod(x)) + '</span>', popBadge(x), '<span class="tnum nw">' + esc(AA.fmt.dt(x.updatedAt || x.createdAt)) + '</span>'] };
@@ -194,6 +193,10 @@
     var bn = d.getElementById('pp-body-n'); if (bn) bn.innerHTML = AA.counter(AA.textLen(x.body), 0, 80);
     var r = d.getElementById('pp-rules'); if (r) r.innerHTML = AA.rules.report(x.title + '\n' + x.body);
   }
+  /** 팝업 화면의 두 갈래(구석에 뜨는 팝업 / 맨 위 공지 띠) */
+  AA.popTabs = function (cur) {
+    return '<nav class="ad-tabs" aria-label="팝업 종류">' + [['popup', '구석에 뜨는 팝업'], ['notice', '맨 위 공지 띠']].map(function (x) { return '<a class="ad-tab" href="#/' + x[0] + '"' + (x[0] === cur ? ' aria-current="page"' : '') + '>' + x[1] + '</a>'; }).join('') + '</nav>';
+  };
   AA.views.popup = {
     render: function (r) {
       var p = String(r.param || '');
@@ -481,6 +484,7 @@
     var rows = ntRows();
     return AA.head({ no: AA.no('notify'), eyebrow: '고객', title: '알림 설정',
       lead: '새 상담 신청과 반영 요청이 들어왔을 때 누구에게 어떤 알림이 가는지 봅니다. 알림에는 신청한 분의 이름·연락처·문의 내용·자가진단 결과를 싣지 않습니다 — 자세한 내용은 이 관리자에서만 봅니다.' }) +
+      (nt.state === 'ok' && !slackOn() ? '<p class="ad-note ad-note--warn" style="margin-bottom:14px"><span>' + icon('warn') + '</span><span><b>지금은 새 상담 신청이 들어와도 알림이 가지 않습니다.</b> 받는 곳이 아직 없습니다. 받을 슬랙 채널을 운영 담당자에게 알려 주세요. 그 전에는 이 관리자에서 새 신청을 확인해 주세요.</span></p>' : '') +
       boardTable('알림 목록', ['번호', '알림', '받는 사람', '보내는 곳', '담는 내용', '상태'], rows.map(function (x, i) {
         return { href: '#/notify/' + x.id, cells: [String(i + 1), esc(x.name), esc(x.to), x.ch, esc(x.what), '<span class="ad-badge ad-badge--' + x.cls + '">' + esc(x.on) + '</span>'] };
       }), '') +
@@ -493,7 +497,7 @@
     var doc = ntDoc();
     var head = AA.head({ no: AA.no('notify'), eyebrow: '알림 설정', title: x.name, back: { href: '#/notify', label: '알림 목록' },
       actions: id === 'applicant' ? '<a class="ad-btn ad-btn--ink ad-btn--sm" href="#/notify/applicant/edit">' + icon('edit') + '문구 수정</a>' : '' });
-    var sample = id === 'staff' ? '[' + esc((nt.info && nt.info.name) || (AA.seed.hospital || {}).name || '') + '] 새 상담 신청 — 진료 상담<br>임플란트 · 평일 오후' : id === 'request' ? '[' + esc((nt.info && nt.info.name) || '') + '] 홈페이지 반영 요청 — 의료진 · 비급여 진료비<br>(남긴 말)' : '';
+    var sample = id === 'staff' ? '[' + esc((nt.info && nt.info.name) || (AA.seed.hospital || {}).name || '') + '] 새 상담 신청 — 진료 상담<br>임플란트 · 평일 오후' : id === 'request' ? '[' + esc((nt.info && nt.info.name) || '') + '] 홈페이지 반영 요청 — 의료진 · 비급여<br>(남긴 말)' : '';
     if (id !== 'applicant') {
       return head + '<section class="ad-card ad-sec">' + kv([
         ['받는 사람', esc(x.to)], ['보내는 곳', x.ch], ['상태', '<span class="ad-badge ad-badge--' + x.cls + '">' + esc(x.on) + '</span>'],
@@ -618,75 +622,13 @@
         '<section class="ad-card ad-sec" aria-labelledby="ch-role-t"><div class="ad-card__head"><div><h2 class="ad-card__title" id="ch-role-t">계정과 권한</h2><p class="ad-card__sub">계정은 서버에서 만듭니다 — 새 계정이 필요하면 운영 담당자에게 알려 주세요</p></div></div>' +
         '<div class="ad-table-wrap"><table class="ad-table"><thead><tr><th>권한</th><th>볼 수 있는 메뉴</th><th>할 수 있는 일</th></tr></thead><tbody>' +
         '<tr><td class="t-strong nw">관리자</td><td>모든 메뉴</td><td>상담 신청 처리·연락처 열람, 홈페이지 설정 저장, 반영 요청 보내기</td></tr>' +
-        '<tr><td class="t-strong nw">편집자</td><td>콘텐츠(의료진·진료 페이지·질문 답·소식)</td><td>콘텐츠 초안 저장까지. 고객·분석·홈페이지 설정 메뉴가 보이지 않고 반영 요청도 보낼 수 없습니다</td></tr>' +
+        '<tr><td class="t-strong nw">편집자</td><td>블로그·건강가이드·의료진·진료 페이지</td><td>콘텐츠 초안 저장까지. 상담 신청·분석과 그 밖의 설정 메뉴가 보이지 않고 반영 요청도 보낼 수 없습니다</td></tr>' +
         '</tbody></table></div><p class="ad-field__hint" style="margin-top:10px">지금 들어온 계정: ' + esc(AA.who()) + ' · ' + esc(AA.ROLE_NAME[AA.role()] || '관리자') + '</p></section>';
     },
     on: {
       'ch-f': function (el) { ch[el.getAttribute('data-k')] = el.value; AA.rerender(); },
       'ch-reload': function () { ch.rows = null; ch.state = ''; chLoad(false); AA.rerender(); },
       'ch-more': function () { chLoad(true); AA.rerender(); },
-    },
-  };
-
-  // ════════════════════════════════════════════════════════════════════════
-  // AI 검색 성과표 — 준비도(이 홈페이지를 지금 읽어서 확인) + 관측 표(관측마다 출처가 다르다)
-  // ════════════════════════════════════════════════════════════════════════
-  var ae = { ready: null, state: '' };
-  function readyLoad() {
-    if (ae.state) return;
-    ae.state = 'loading';
-    var get = function (p) { return w.fetch('../' + p, { cache: 'no-store', credentials: 'omit' }).then(function (r) { return r.ok ? r.text() : null; }, function () { return null; }); };
-    Promise.all([get('robots.txt'), get('sitemap.xml'), get('llms.txt'), get('')]).then(function (v) {
-      var robots = v[0]; var sm = v[1]; var llms = v[2]; var home = v[3] || '';
-      var blockAll = !!robots && /User-agent:\s*\*[\s\S]*?Disallow:\s*\/\s*(\n|$)/i.test(robots);
-      var urls = sm ? (sm.match(/<loc>/g) || []).length : 0;
-      var ld = (home.match(/<script[^>]+application\/ld\+json/gi) || []).length;
-      var noindex = /<meta[^>]+name=["']robots["'][^>]+noindex/i.test(home);
-      var canon = (home.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)/i) || [])[1] || '';
-      ae.ready = { at: nowIso(), robots: robots != null, blockAll: blockAll, sitemap: sm != null, urls: urls, llms: llms != null, llmsLen: llms ? llms.length : 0, ld: ld, noindex: noindex, canon: canon };
-      ae.state = 'ok';
-    }).then(function () { if (AA.route && AA.route.name === 'aeo') AA.rerender(); });
-  }
-  function okBad(ok, t, warn) { return '<span class="ad-badge ad-badge--' + (ok ? 'done' : warn ? 'flag' : 'spam') + '">' + (ok ? icon('check') : '') + esc(t) + '</span>'; }
-  var UNMEASURED = '<span class="ad-badge ad-badge--plain">미측정</span>';
-  AA.views.aeo = {
-    render: function () {
-      readyLoad();
-      AA.stats.load(30);
-      var R = ae.ready;
-      var S = AA.stats.get(30);
-      var src = (S && S.src) || {};
-      var searchIn = ['naver', 'google', 'daum', 'bing'].reduce(function (n, k) { return n + (src[k] || 0); }, 0);
-      var aiIn = src.ai || 0;
-      var visits = Object.keys(src).reduce(function (n, k) { return n + (src[k] || 0); }, 0);
-      var st = AA.stats.state[30];
-      var prod = (AA.seed.site || {}).productionOrigin || '';
-      var readyRows = R ? [
-        ['검색 로봇 허용(robots.txt)', R.robots ? (R.blockAll ? okBad(false, '모든 로봇을 막아 둠', true) : okBad(true, '허용')) : okBad(false, '파일 없음'), R.blockAll ? '시안 주소라 일부러 막아 두었습니다. 실제 주소로 옮길 때 엽니다.' : ''],
-        ['검색 등록 금지 표시(noindex)', R.noindex ? okBad(false, '붙어 있음', true) : okBad(true, '없음'), R.noindex ? '시안 주소라 검색에 오르지 않게 해 두었습니다.' : ''],
-        ['사이트맵(sitemap.xml)', R.sitemap ? okBad(true, '쪽 ' + R.urls + '개') : okBad(false, '파일 없음'), ''],
-        ['AI용 안내 파일(llms.txt)', R.llms ? okBad(true, '있음 · ' + AA.num(R.llmsLen) + '자') : okBad(false, '파일 없음'), ''],
-        ['홈 구조화 데이터(JSON-LD)', R.ld ? okBad(true, R.ld + '묶음') : okBad(false, '없음'), '병원·의사·진료 정보를 AI가 읽는 형식으로 붙인 것'],
-        ['대표 주소(canonical)', R.canon ? '<code class="ad-code-in">' + esc(R.canon) + '</code>' : okBad(false, '없음'), ''],
-      ] : null;
-      var obs = [
-        { k: '검색 색인', s: '구글·네이버가 홈페이지 쪽을 몇 개 담아 두었는지', src: '구글 서치 콘솔 · 네이버 서치어드바이저', v: UNMEASURED, why: DEMO ? '시안 주소는 검색 등록을 막아 두어 잴 것이 없습니다. 실제 주소(' + prod.replace(/^https:\/\//, '') + ')로 옮기고 두 곳에 등록한 뒤부터 잽니다.' : '서치 콘솔·서치어드바이저 등록과 숫자 연결이 필요합니다.' },
-        { k: '검색 유입', s: '네이버·구글·다음·빙 검색에서 들어온 방문(최근 30일)', src: '사이트 운영 서버 방문 기록', v: DEMO ? UNMEASURED : st === 'ok' || S ? '<b class="tnum">' + AA.num(searchIn) + '</b>회 <span class="muted">· 전체 방문 ' + AA.num(visits) + '회</span>' : st === 'error' ? '<span class="muted">불러오지 못함</span>' : '<span class="muted">불러오는 중…</span>', why: DEMO ? '시안 주소에서는 방문 기록을 모으지 않습니다.' : '' },
-        { k: 'AI 답에서 들어온 방문', s: 'ChatGPT·Perplexity·Gemini 답의 링크를 눌러 들어온 방문(최근 30일)', src: '사이트 운영 서버 방문 기록', v: DEMO ? UNMEASURED : st === 'ok' || S ? '<b class="tnum">' + AA.num(aiIn) + '</b>회' : st === 'error' ? '<span class="muted">불러오지 못함</span>' : '<span class="muted">불러오는 중…</span>', why: DEMO ? '시안 주소에서는 방문 기록을 모으지 않습니다.' : '링크를 누르지 않고 답만 읽은 경우는 셀 수 없습니다.' },
-        { k: 'AI 답 인용', s: 'AI 답의 출처 목록에 이 홈페이지가 붙었는지', src: '환자 질문 세트를 AI에 물어 본 정기 측정', v: UNMEASURED, why: '물어 볼 질문 목록을 병원과 정하고 정기 측정을 연결한 뒤부터 잽니다.' },
-        { k: 'AI 답 언급', s: 'AI 답 글에 병원 이름이 나왔는지', src: '같은 정기 측정', v: UNMEASURED, why: '인용과 같은 측정에서 함께 셉니다. 링크 없이 이름만 나온 경우도 따로 셉니다.' },
-      ];
-      return AA.head({ no: AA.no('aeo'), eyebrow: '분석', title: 'AI 검색 성과표',
-        lead: 'AI 답과 검색에서 병원 홈페이지가 어떻게 보이는지 관측마다 따로 봅니다. 관측마다 출처가 달라 한 점수로 합치지 않고, 아직 잴 수 없는 칸은 ‘미측정’으로 둡니다.' }) +
-        '<section class="ad-card ad-sec" aria-labelledby="ae-ready-t"><div class="ad-card__head"><div><h2 class="ad-card__title" id="ae-ready-t">AEO 준비도</h2><p class="ad-card__sub">AI·검색 로봇이 이 홈페이지를 읽을 수 있게 되어 있는지 — 지금 열린 홈페이지 파일을 읽어 확인했습니다' + (R ? ' · ' + esc(AA.fmt.dt(R.at)) : '') + '</p></div></div>' +
-        (R ? '<div class="ad-table-wrap"><table class="ad-table ad-table--cards"><thead><tr><th>항목</th><th>지금 상태</th><th>설명</th></tr></thead><tbody>' + readyRows.map(function (r) {
-          return '<tr class="no-check"><td class="cell-head" data-label="항목">' + esc(r[0]) + '</td><td data-label="지금 상태">' + r[1] + '</td><td data-label="설명" class="t-cell-sm">' + esc(r[2] || '') + '</td></tr>';
-        }).join('') + '</tbody></table></div>' : '<p class="ad-loading">홈페이지 파일을 읽는 중…</p>') + '</section>' +
-        '<section class="ad-card ad-sec" aria-labelledby="ae-obs-t"><div class="ad-card__head"><div><h2 class="ad-card__title" id="ae-obs-t">관측별 성과</h2><p class="ad-card__sub">네 가지 관측은 출처가 서로 달라 따로 봅니다</p></div></div>' +
-        '<div class="ad-table-wrap"><table class="ad-table ad-table--cards"><thead><tr><th>관측</th><th>무엇을 보나</th><th>출처</th><th>값</th><th>잴 수 있게 되려면</th></tr></thead><tbody>' +
-        obs.map(function (o) {
-          return '<tr class="no-check"><td class="cell-head nw" data-label="관측">' + esc(o.k) + '</td><td data-label="무엇을 보나" class="t-cell-sm">' + esc(o.s) + '</td><td data-label="출처" class="t-cell-sm">' + esc(o.src) + '</td><td data-label="값">' + o.v + '</td><td data-label="잴 수 있게 되려면" class="t-cell-sm">' + esc(o.why || '—') + '</td></tr>';
-        }).join('') + '</tbody></table></div></section>';
     },
   };
 })();

@@ -14,7 +14,7 @@
   var esc = AA.esc;
 
   var NAMES = ['doctors', 'clinics', 'answers', 'news', 'pricing', 'hours', 'notice', 'main', 'hospital', 'checks', 'popup', 'promo', 'notify'];
-  var LABEL = { notice: '공지 띠배너', hours: '진료시간·휴진', doctors: '의료진', clinics: '진료 페이지', answers: '질문 답 페이지', news: '소식 게시판', pricing: '비급여 진료비', main: '메인 화면', hospital: '병원 정보', popup: '팝업', promo: '홍보 링크', notify: '알림 설정', checks: '병원 확인 필요' };
+  var LABEL = { notice: '맨 위 공지 띠', hours: '진료시간', doctors: '의료진', clinics: '진료 페이지', answers: '건강가이드', news: '블로그', pricing: '비급여', main: '첫 화면', hospital: '푸터', popup: '팝업', promo: '홍보 링크', notify: '알림 설정', checks: '병원 확인 필요' };
   var ROUTE = { notice: 'notice', hours: 'hours', doctors: 'doctors', clinics: 'clinics', answers: 'answers', news: 'news', pricing: 'pricing', main: 'main', hospital: 'hospital', popup: 'popup', promo: 'promo', notify: 'notify' };
   var KIND = { notice: 'live', hours: 'live', popup: 'live', checks: 'note', promo: 'note', notify: 'note' };
   var byStoreKey = {};
@@ -96,11 +96,20 @@
   };
   S.clear = function () { S.docs = {}; S.request = null; S.loaded = false; S.failed = {}; seq = {}; sent = {}; chain = {}; PROV.rows = null; PROV.t = 0; paint(); };
   S.dirty = function () { return NAMES.some(function (n) { return S.docs[n] && S.docs[n].dirty; }); };
+  /** 푸터(병원 정보)의 네이버 플레이스 칸은 글자 비교용이라 홈페이지에 나가지 않는다 — 그 칸만 고쳤으면 반영을 기다릴 것이 없다.
+      infoRev = 홈페이지에 나가는 칸을 마지막으로 고치기 직전의 판. 반영된 판(pub)이 그보다 뒤면 이미 나간 것이다. */
+  function siteInfoChanged(x) {
+    var v = x.v;
+    if (!v) return true;
+    if (v.infoRev == null) return !!Object.keys(v.info || {}).length || !!x.pub;
+    return !(x.pub && String(x.pub) > String(v.infoRev));
+  }
   /** 홈페이지 반영을 기다리는 메뉴(이름표) */
   S.pending = function () {
     return NAMES.filter(function (n) {
       var x = S.docs[n];
       if (!x || kind(n) !== 'build') return false;
+      if (n === 'hospital' && !siteInfoChanged(x)) return false;
       if (x.dirty) return true;
       return x.rev !== x.pub && !(x.v == null && !x.pub); // 한 번도 반영한 적 없는 값을 되돌린 것은 반영할 것이 없다
     });
@@ -201,7 +210,7 @@
       var x = S.docs[n];
       return '<li><a href="#/' + esc(ROUTE[n] || n) + '" data-act="drawer-close"><b>' + esc(LABEL[n] || n) + '</b></a><span class="t-cell-sm">' + (x.v == null ? '원래대로 되돌림 · ' : '') + esc(when(x.dirty ? x.at : x.rev)) + (x.by ? ' · ' + esc(x.by) : '') + (requested(n) ? ' · 요청함' : '') + '</span></li>';
     }).join('');
-    return '<p class="ad-note"><span>' + AA.icon('info') + '</span><span>공지 띠배너·팝업·진료시간·휴진일은 저장하면 홈페이지에 바로 반영됩니다. 아래 메뉴는 검색과 AI가 읽는 본문·구조화 데이터까지 함께 바뀌어야 해서, 운영 담당자가 내용을 확인한 뒤 홈페이지를 다시 만들어 반영합니다.</span></p>' +
+    return '<p class="ad-note"><span>' + AA.icon('info') + '</span><span>맨 위 공지 띠·팝업·진료시간은 저장하면 홈페이지에 바로 반영됩니다. 아래 메뉴는 검색과 AI가 읽는 본문·구조화 데이터까지 함께 바뀌어야 해서, 운영 담당자가 내용을 확인한 뒤 홈페이지를 다시 만들어 반영합니다.</span></p>' +
       (pend.length ? '<ul class="ad-publist">' + rows + '</ul>' : '<p class="muted" style="margin:14px 0">반영을 기다리는 변경이 없습니다.</p>') +
       (q ? '<p class="ad-field__hint" style="margin-top:10px">마지막 반영 요청: ' + esc(when(q.at)) + ' · ' + esc(q.by || '') + (q.memo ? ' · “' + esc(q.memo) + '”' : '') + '</p>' : '') +
       (pend.length && !AA.isEditor() ? '<label class="ad-field" style="margin-top:14px"><span class="ad-field__label">운영 담당자에게 남길 말 <small>선택</small></span><textarea class="ad-textarea" id="pub-memo" rows="3" maxlength="500" placeholder="예: 11월 20일부터 적용해 주세요"></textarea></label>' : '');

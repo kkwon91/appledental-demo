@@ -57,7 +57,7 @@
   AA.who = function () { return (AA.remote && AA.remote.who()) || '관리자'; };
   // ── 역할 ── client(병원 담당자)·ops(운영 담당자) = 모든 메뉴 / editor(편집자) = 콘텐츠 초안만(서버도 같은 범위만 받는다)
   AA.ROLE_NAME = { client: '관리자', ops: '운영 담당자', editor: '편집자' };
-  AA.EDITOR_ROUTES = ['doctors', 'clinics', 'answers', 'columns', 'news'];
+  AA.EDITOR_ROUTES = ['news', 'answers', 'doctors', 'clinics'];
   AA.role = function () { return (AA.remote && AA.remote.role && AA.remote.role()) || 'client'; };
   AA.isEditor = function () { return AA.role() === 'editor'; };
   /** 이 역할이 열 수 있는 화면인가 */
@@ -175,19 +175,10 @@
   AA.head = function (o) {
     return '<header class="ad-head"><div class="ad-head__text">' +
       (o.back ? '<a class="ad-back" href="' + esc(o.back.href) + '">' + esc(o.back.label) + '</a>' : '') +
-      (o.eyebrow || o.no ? '<p class="ad-head__eyebrow">' + (o.no ? '<span class="ad-head__no">' + esc(o.no) + '</span>' : '') + (o.eyebrow ? '<span>' + esc(o.eyebrow) + '</span>' : '') + '</p>' : '') +
+      (o.back && o.eyebrow ? '<p class="ad-head__eyebrow">' + (o.eyebrow ? '<span>' + esc(o.eyebrow) + '</span>' : '') + '</p>' : '') +
       '<h1 class="ad-head__title" id="ad-h1">' + esc(o.title) + '</h1>' +
       (o.leadHtml ? '<p class="ad-head__lead">' + o.leadHtml + '</p>' : o.lead ? '<p class="ad-head__lead">' + esc(o.lead) + '</p>' : '') +
       '</div>' + (o.actions ? '<div class="ad-head__actions">' + o.actions + '</div>' : '') + '</header>';
-  };
-  /** 아직 열지 않은 메뉴 화면. o: { name, eyebrow, title, lead, need:[글…] } */
-  AA.pendingView = function (o) {
-    return { render: function () {
-      return AA.head({ no: AA.no(o.name), eyebrow: o.eyebrow, title: o.title, lead: o.lead }) +
-        '<section class="ad-card" aria-labelledby="pend-t"><div class="ad-card__head"><div><h2 class="ad-card__title" id="pend-t">준비 중인 화면입니다</h2>' +
-        '<p class="ad-card__sub">실제 기록이 연결되면 이 화면이 열립니다. 그 전에는 지어낸 숫자를 보여 드리지 않습니다.</p></div></div>' +
-        '<ul class="ad-pend">' + (o.need || []).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></section>';
-    } };
   };
   /** 사이트 경로 → 관리자에서 여는 상대 주소(../implant/) */
   AA.siteHref = function (p) { return '..' + (String(p || '/').charAt(0) === '/' ? '' : '/') + String(p || '/'); };
@@ -481,13 +472,17 @@
   };
   // ── 라우터·화면 틀 ────────────────────────────────────────────────────────────
   AA.TITLES = {
-    dashboard: '대시보드', leads: '상담 신청', notify: '알림 설정', online: '온라인 상담', doctors: '의료진', clinics: '진료 페이지', answers: '질문 답 페이지',
-    columns: '건강정보·칼럼', news: '소식 게시판', reviews: '리뷰 활용(검토 전)', selfcheck: '자가진단 통계', conversion: '전환 개선', promo: '홍보 링크', aeo: 'AI 검색 성과표',
-    main: '메인 화면', popup: '팝업', notice: '공지 띠배너', hours: '진료시간·휴진', pricing: '비급여 진료비', hospital: '병원 정보', changes: '변경 기록',
+    dashboard: '대시보드', leads: '상담 신청', notify: '알림 설정', news: '블로그', answers: '건강가이드', doctors: '의료진',
+    selfcheck: '자가진단 통계', monitor: '검색·유입', promo: '홍보 링크',
+    clinics: '진료 페이지', main: '첫 화면', popup: '팝업', notice: '팝업 · 맨 위 공지 띠', pricing: '비급여', hours: '진료시간', hospital: '푸터', gx: '외부 연동(그로스AX)', changes: '변경 기록',
   };
-  // 메뉴 묶음 순서(index.html 의 메뉴와 같은 순서) — 화면 머리의 번호(01·02…)도 이 순서
-  AA.ORDER = ['dashboard', 'leads', 'notify', 'online', 'doctors', 'clinics', 'answers', 'columns', 'news', 'reviews', 'selfcheck', 'conversion', 'promo', 'aeo', 'main', 'popup', 'notice', 'hours', 'pricing', 'hospital', 'changes'];
-  AA.no = function (name) { var i = AA.ORDER.indexOf(name); return i < 0 ? '' : String(i + 1).padStart(2, '0'); };
+  // 메뉴 묶음 순서(index.html 의 메뉴와 같은 순서, 2026-12-28 병원 관리자 기준) — 화면 머리의 번호(01·02…)도 이 순서
+  AA.ORDER = ['dashboard', 'leads', 'notify', 'news', 'answers', 'doctors', 'selfcheck', 'monitor', 'promo', 'clinics', 'main', 'popup', 'pricing', 'hours', 'hospital', 'gx', 'changes'];
+  // 메뉴에 따로 없는 화면은 어느 메뉴에 불을 켤지
+  var UNDER = { notice: 'popup' };
+  // 예전 메뉴 주소(즐겨찾기)는 새 자리로 넘긴다
+  var MOVED = { aeo: 'monitor/check', conversion: 'monitor/visits', online: 'leads', columns: 'news', reviews: 'dashboard' };
+  AA.no = function (name) { var i = AA.ORDER.indexOf(UNDER[name] || name); return i < 0 ? '' : String(i + 1).padStart(2, '0'); };
   function parseQuery(q) {
     var o = {};
     String(q || '').split('&').forEach(function (kv) { if (!kv) return; var p = kv.split('='); o[decodeURIComponent(p[0])] = decodeURIComponent((p[1] || '').replace(/\+/g, ' ')); });
@@ -499,6 +494,7 @@
     var i = h.indexOf('?');
     if (i > -1) { q = h.slice(i + 1); h = h.slice(0, i); }
     var parts = h.split('/');
+    if (MOVED[parts[0]]) parts = MOVED[parts[0]].split('/');
     var name = parts[0] && AA.views[parts[0]] ? parts[0] : 'dashboard';
     if (!AA.canSee(name)) { name = AA.EDITOR_ROUTES[0]; parts = [name]; } // 편집자: 고객·설정·분석 화면은 열지 않는다
     return { name: name, param: decodeURIComponent(parts.slice(1).join('/') || ''), query: parseQuery(q) };
@@ -530,7 +526,7 @@
     }
     // 메뉴 표시
     Array.prototype.forEach.call(d.querySelectorAll('.ad-nav__a'), function (a) {
-      if (a.getAttribute('data-route') === r.name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+      if (a.getAttribute('data-route') === (UNDER[r.name] || r.name)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     var title = AA.TITLES[r.name] || '';
     var where = d.getElementById('ad-where');

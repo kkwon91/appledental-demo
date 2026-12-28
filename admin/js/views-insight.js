@@ -1,4 +1,4 @@
-/* 관리자 — 성과: 자가진단 통계 · 전환 개선
+/* 관리자 — 분석: 자가진단 통계 · 방문(검색·유입의 '방문' 탭)
    숫자는 모두 사이트 운영 서버가 세어 준 실제 기록이다(remote.admin('evStats') — 홈페이지의 06-ops-track.js 가 보낸 것).
    지어낸 예시 숫자는 쓰지 않는다. 기록이 없으면 0 과 '아직 기록이 없습니다'를 보여 준다.
    시안 주소에서는 홈페이지가 기록을 보내지 않는다 — 실제 주소로 옮긴 날부터 쌓인다(화면 위에 그렇게 적는다).
@@ -32,7 +32,7 @@
         if (e && e.message === 'login') { if (AA.sessionExpired) AA.sessionExpired(); return; }
         self.state[n] = 'error';
       }).then(function () {
-        var on = AA.route && (AA.route.name === 'selfcheck' || AA.route.name === 'conversion' || AA.route.name === 'dashboard' || AA.route.name === 'promo');
+        var on = AA.route && (AA.route.name === 'selfcheck' || AA.route.name === 'monitor' || AA.route.name === 'dashboard' || AA.route.name === 'promo');
         if (on && AA.session.on()) AA.rerender();
       });
     },
@@ -40,7 +40,10 @@
   };
 
   function dates(n) { var out = []; for (var i = n - 1; i >= 0; i--) out.push(AA.addDays(AA.REF, -i)); return out; }
-  function kpi(label, v, unit, sub) { return '<div class="ad-kpi"><p class="ad-kpi__label">' + esc(label) + '</p><p class="ad-kpi__value">' + esc(v) + (unit ? '<small>' + esc(unit) + '</small>' : '') + '</p><p class="ad-kpi__sub">' + esc(sub) + '</p></div>'; }
+  var NOT_YET = '미측정';
+  /** 시안 주소에서는 방문을 재지 않으므로 0 을 '미측정'으로 바꿔 보인다 */
+  function seenN(n) { return DEMO && !n ? NOT_YET : AA.num(n); }
+  function kpi(label, v, unit, sub) { if (v === NOT_YET) return '<div class="ad-kpi"><p class="ad-kpi__label">' + esc(label) + '</p><p class="ad-kpi__value ad-kpi__value--un"><span class="ad-badge ad-badge--plain">' + NOT_YET + '</span></p><p class="ad-kpi__sub">' + esc(sub) + '</p></div>'; return '<div class="ad-kpi"><p class="ad-kpi__label">' + esc(label) + '</p><p class="ad-kpi__value">' + esc(v) + (unit ? '<small>' + esc(unit) + '</small>' : '') + '</p><p class="ad-kpi__sub">' + esc(sub) + '</p></div>'; }
   function seg(act, n, cur) { return '<button class="ad-seg__b" type="button" aria-pressed="' + (cur === n) + '" data-act="' + act + '" data-v="' + n + '">최근 ' + n + '일</button>'; }
   function filters(act, n) {
     return '<div class="ad-filters" style="margin-top:14px"><div class="ad-field ad-field--auto"><span class="ad-field__label">기간</span><div class="ad-seg" role="group" aria-label="기간">' +
@@ -108,10 +111,10 @@
         '<p class="ad-card__foot">따로 센 진단: 시작하고 30초 안에 끝난 진단 ' + AA.num(qN) + '회(시험으로 보고 위 수에서 뺐습니다) · 같은 브라우저가 10분 안에 다시 한 진단 ' + AA.num(rpN) + '회(한 사람으로 셌습니다). 두 표시는 2026년 12월 15일 기록부터 붙습니다.</p></section>';
       var html = head +
         '<div class="ad-grid ad-grid--4 ad-sec">' +
-        kpi('시작', AA.num(starts), '회', '불편한 곳과 연령대를 고른 횟수') +
-        kpi('완료', AA.num(completes), '회', '완료율 ' + AA.pct(completes, starts)) +
+        kpi('시작', seenN(starts), '회', '불편한 곳과 연령대를 고른 횟수') +
+        kpi('완료', seenN(completes), '회', DEMO && !starts ? '실제 주소로 옮긴 날부터 잽니다' : '완료율 ' + AA.pct(completes, starts)) +
         kpi('상담 신청으로 이어짐', AA.num(leads.length), '건', '결과를 신청서에 담아 보낸 신청' + (urgentLeads ? ' · 진료 권장 ' + urgentLeads + '건' : '')) +
-        kpi('바로 진료가 필요한 증상', AA.num(redTotal), '회', '하나라도 고르면 결과가 ‘진료 권장’') + '</div>' + link;
+        kpi('바로 진료가 필요한 증상', seenN(redTotal), '회', '하나라도 고르면 결과가 ‘진료 권장’') + '</div>' + link;
       if (!starts && !completes) {
         return html + emptyCard('자가진단 기록', '아직 기록이 없습니다', DEMO ? '실제 주소로 옮긴 뒤 방문자가 자가진단을 시작하면 여기에 하루 완료 수·결과 단계·불편한 곳별 결과가 그려집니다.' : '방문자가 자가진단을 시작하면 여기에 하루 완료 수·결과 단계·불편한 곳별 결과가 그려집니다.');
       }
@@ -140,7 +143,7 @@
   };
 
   // ════════════════════════════════════════════════════════════════════════
-  // 전환 개선
+  // 방문(예전 이름 '전환 개선' — 2026-12-28 검색·유입의 탭으로 옮김)
   // ════════════════════════════════════════════════════════════════════════
   var SRC_KO = { direct: '직접 방문·즐겨찾기', naver: '네이버', google: '구글', daum: '다음', kakao: '카카오', meta: '인스타그램·페이스북', youtube: '유튜브', bing: '빙', ai: 'AI 검색(ChatGPT 등)', other: '다른 사이트' };
   var cu = { n: 30 };
@@ -155,7 +158,7 @@
         '<span class="ad-funnel__v">' + AA.num(s.v) + '<small>' + (i ? '앞 단계의 ' + AA.pct(s.v, prev) : '기준') + '</small></span></div>';
     }).join('') + '</div>';
   }
-  // ── 페이지별 스크롤(전환 개선 안의 카드) ───────────────────────────────────────────────
+  // ── 페이지별 스크롤(방문 탭 안의 카드) ───────────────────────────────────────────────
   //   숫자는 운영 서버 depthStats(사이트 운영 서버 lib/depth.mjs — GrowthAX 스크롤 히트맵과 같은 규칙)가 센다. 화면은 그리기만 한다.
   //   왼쪽 그림 = 그 페이지를 관리자 안에 줄여 띄운 것(같은 주소라 그대로 열린다) 위에 10구간 색.
   //   PC 와 휴대폰은 문서 높이가 달라 한 그림에 섞지 않는다 — 기기를 하나 골라 그 너비로 띄운다.
@@ -179,7 +182,7 @@
         if (e && e.message === 'login') { if (AA.sessionExpired) AA.sessionExpired(); return; }
         self.state[k] = 'error';
       }).then(function () {
-        if (AA.route && AA.route.name === 'conversion' && AA.session.on()) AA.rerender();
+        if (AA.route && AA.route.name === 'monitor' && AA.session.on()) AA.rerender();
       });
     },
   };
@@ -304,13 +307,11 @@
     setTimeout(function () { sxFit(f); }, 4000);
   }, true);
 
-  AA.views.conversion = {
-    render: function () {
+  /** 검색·유입 › 방문 탭(js/views-monitor.js 가 부른다) */
+  AA.visitPanel = function () {
       var n = cu.n;
       AA.stats.load(n);
-      var head = AA.head({ no: AA.no('conversion'), eyebrow: '분석', title: '전환 개선',
-        lead: '방문자가 홈의 어느 구간까지 내려오고, 전화·네이버 예약·상담 신청으로 얼마나 이어지는지 봅니다.' }) +
-        note('방문 횟수와 누른 버튼만 셉니다. 이름·연락처와 신청서에 적은 내용은 이 통계에 들어오지 않습니다. 병원 직원의 방문을 빼려면 그 브라우저에서 홈페이지 주소 뒤에 ?gm=off 를 한 번 붙여 여세요.') + filters('cv-n', n);
+      var head = note('방문 횟수와 누른 버튼만 셉니다. 이름·연락처와 신청서에 적은 내용은 이 통계에 들어오지 않습니다. 병원 직원의 방문을 빼려면 그 브라우저에서 홈페이지 주소 뒤에 ?gm=off 를 한 번 붙여 여세요.') + filters('cv-n', n);
       var R = AA.stats.get(n);
       if (!R) return head + waiting(n, 'cv');
       var D = R.daily || {};
@@ -320,10 +321,10 @@
       var tries = t.call + t.naver + t.kakao + t.open;
       var html = head +
         '<div class="ad-grid ad-grid--4 ad-sec">' +
-        kpi('방문', AA.num(t.visits), '회', '모바일 ' + AA.pct(t.mobile, t.visits)) +
-        kpi('상담 시도', AA.num(tries), '회', '전화·네이버 예약·카카오톡·상담 신청서') +
-        kpi('상담 신청 완료', AA.num(t.done), '건', '서버에 저장된 신청(시험 신청 제외)') +
-        kpi('방문 대비 신청', AA.pct(t.done, t.visits, 2), '', '상담 시도까지는 ' + AA.pct(tries, t.visits, 1)) + '</div>';
+        kpi('방문', seenN(t.visits), '회', DEMO && !t.visits ? '실제 주소로 옮긴 날부터 잽니다' : '모바일 ' + AA.pct(t.mobile, t.visits)) +
+        kpi('상담 시도', seenN(tries), '회', '전화·네이버 예약·카카오톡·상담 신청서') +
+        kpi('상담 신청 완료', seenN(t.done), '건', '방문 기록에 남은 신청(시험 신청 제외)') +
+        kpi('방문 대비 신청', t.visits ? AA.pct(t.done, t.visits, 2) : DEMO ? NOT_YET : '—', '', t.visits ? '상담 시도까지는 ' + AA.pct(tries, t.visits, 1) : '방문이 생기면 계산합니다') + '</div>';
       if (!t.visits) {
         return html + emptyCard('방문 기록', '아직 기록이 없습니다', DEMO ? '실제 주소로 옮긴 뒤 방문이 생기면 여기에 홈 구간 도달·상담 신청 단계·들어온 곳·하루 방문이 그려집니다.' : '방문이 생기면 여기에 홈 구간 도달·상담 신청 단계·들어온 곳·하루 방문이 그려집니다.');
       }
@@ -359,13 +360,12 @@
         AA.chart.table('하루 방문', ['날짜', '방문', '신청서 봄', '쓰기 시작', '신청', '전화', '네이버', '카카오'], rows.map(function (x) { return [AA.fmt.date(x.date), AA.num(x.visits), x.open, x.fstart, x.done, x.call, x.naver, x.kakao]; }), [1, 2, 3, 4, 5, 6, 7]) + '</section>' +
         '<section class="ad-card"><div class="ad-card__head"><div><h2 class="ad-card__title">들어온 곳</h2><p class="ad-card__sub">방문이 시작될 때의 앞 사이트 또는 광고 표시</p></div></div>' +
         AA.chart.html({ type: 'hbars', data: src, unit: '회', rowH: 32, ariaLabel: '들어온 곳별 방문 수' }) + AA.chart.table('들어온 곳', ['들어온 곳', '방문'], src.map(function (x) { return [x.label, x.value + '회']; }), [1]) + '</section></div>';
-    },
-    on: {
+  };
+  AA.visitOn = {
       'cv-n': function (el) { cu.n = +el.getAttribute('data-v') || 30; AA.rerender(); },
       'cv-reload': function () { AA.stats.load(cu.n, true); AA.rerender(); },
       'sx-path': function (el) { sx.path = el.value || ''; sx.dev = ''; AA.rerender(); },
       'sx-dev': function (el) { sx.dev = el.getAttribute('data-v') === 'm' ? 'm' : 'p'; AA.rerender(); },
       'sx-reload': function () { AA.depth.load(cu.n, true); AA.rerender(); },
-    },
   };
 })();

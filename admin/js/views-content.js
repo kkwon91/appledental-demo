@@ -1,4 +1,4 @@
-/* 관리자 — 콘텐츠: 의료진 · 진료 페이지 · 질문 답 페이지 · 소식 게시판 · 리뷰 활용(검토 전 아이디어 — 리뷰 글은 싣지 않음) */
+/* 관리자 — 콘텐츠: 블로그(소식 게시판) · 건강가이드(질문 답 페이지) · 의료진 · 진료 페이지 */
 (function () {
   'use strict';
   var w = window;
@@ -316,7 +316,7 @@
       ed = null;
       var groups = AA.seed.clinics || [];
       var totalOk = 0;
-      return AA.head({ no: AA.no('clinics'), eyebrow: '콘텐츠', title: '진료 페이지',
+      return AA.head({ no: AA.no('clinics'), eyebrow: '홈페이지 설정', title: '진료 페이지',
         lead: '진료 페이지의 제목·검색 설명·첫 문단·자주 묻는 질문을 고칩니다. 오른쪽 점수는 AI 답변 엔진이 인용하기 좋은 형식인지(첫 문단 직답·기준 표기·질문 수·금칙어)를 셉니다.' }) +
         groups.map(function (g) {
           var rows = pages.filter(function (x) { return x.groupId === g.id; });
@@ -343,12 +343,12 @@
       var list = answerList();
       if (r.param) {
         var a = list.filter(function (x) { return x.slug === r.param; })[0];
-        if (!a) return AA.head({ title: '질문 답 페이지', back: { href: '#/answers', label: '질문 답 목록' } }) + AA.emptyHtml('질문 답을 찾을 수 없습니다');
+        if (!a) return AA.head({ title: '건강가이드', back: { href: '#/answers', label: '건강가이드 목록' } }) + AA.emptyHtml('질문 답을 찾을 수 없습니다');
         if (!ed || ed.kind !== 'answer' || ed.key !== a.slug) {
           var cur = { slug: a.slug, isNew: !!a.isNew, q: a.q, lead: a.lead, body: AA.clone(a.body || []), basis: a.basis, alsoAsked: AA.clone(a.alsoAsked || []) };
           ed = { kind: 'answer', key: a.slug, base: AA.clone(cur), cur: cur };
         }
-        return AA.head({ back: { href: '#/answers', label: '질문 답 목록' }, eyebrow: (a.category || '질문 답') + ' · /answers/' + a.slug + '/', title: a.isNew ? '새 질문 답' : '질문 답 고치기',
+        return AA.head({ back: { href: '#/answers', label: '건강가이드 목록' }, eyebrow: (a.category || '질문 답') + ' · /answers/' + a.slug + '/', title: a.isNew ? '새 질문 답' : '질문 답 고치기',
           actions: a.isNew ? '<span class="ad-badge ad-badge--plain">새로 만든 초안 — 사이트에 아직 없음</span>' : AA.siteLink('/answers/' + a.slug + '/', '사이트에서 보기') }) +
           AA.pubNote('answers', a.isNew ? '새 질문 답은 주소(영문)와 관련 페이지를 운영 담당자가 정한 뒤 올립니다.' : '') +
           '<div class="ad-editor" style="margin-top:16px"><div class="ad-stack">' +
@@ -365,8 +365,8 @@
       ed = null;
       var cats = [];
       list.forEach(function (a) { var c = a.category || '기타'; if (cats.indexOf(c) < 0) cats.push(c); });
-      return AA.head({ no: AA.no('answers'), eyebrow: '콘텐츠', title: '질문 답 페이지',
-        lead: '‘부천 사과나무치과병원 야간진료는 무슨 요일에 하나요?’처럼 질문 하나에 답 하나를 두는 페이지입니다. AI 답변 엔진이 그대로 인용하기 좋게 첫 문단에서 바로 답합니다.',
+      return AA.head({ no: AA.no('answers'), eyebrow: '콘텐츠', title: '건강가이드',
+        lead: '홈페이지의 질문 답 페이지입니다. ‘부천 사과나무치과병원 야간진료는 무슨 요일에 하나요?’처럼 질문 하나에 답 하나를 두는 페이지입니다. AI 답변 엔진이 그대로 인용하기 좋게 첫 문단에서 바로 답합니다.',
         actions: '<button class="ad-btn ad-btn--ink ad-btn--sm" type="button" data-act="ans-new">' + icon('plus') + '새 질문 답</button>' }) +
         cats.map(function (c) {
           var rows = list.filter(function (a) { return (a.category || '기타') === c; });
@@ -409,9 +409,11 @@
       var boards = (AA.seed.news || {}).boards || [];
       var all = newsList();
       var list = all.filter(function (x) { return !nu.board || x.board === nu.board; });
+      var P20 = 20, pages = Math.max(1, Math.ceil(list.length / P20)); if (!(nu.pg >= 1)) nu.pg = 1; if (nu.pg > pages) nu.pg = pages;
+      var shown = list.slice((nu.pg - 1) * P20, nu.pg * P20);
       var bname = function (id) { return (boards.filter(function (b) { return b.id === id; })[0] || {}).name || id; };
-      return AA.head({ no: AA.no('news'), eyebrow: '콘텐츠', title: '소식 게시판',
-        lead: '병원 소식·언론보도·학술행사·사회공헌·의료칼럼 게시판입니다. 병원 소식·학술행사·사회공헌 글은 이 홈페이지 안에 있고 언론보도·의료칼럼은 신문사 기사로 이어져, 옛 홈페이지가 없어져도 그대로 볼 수 있습니다. 지금 홈 화면에는 소식 칸이 없어 ‘홈 노출’ 표시는 소식 칸을 다시 넣을 때 쓰입니다.',
+      return AA.head({ no: AA.no('news'), eyebrow: '콘텐츠', title: '블로그',
+        lead: '홈페이지의 소식 게시판(병원 소식·언론보도·학술행사·사회공헌·의료칼럼)입니다. 병원 소식·학술행사·사회공헌 글은 이 홈페이지 안에 있고 언론보도·의료칼럼은 신문사 기사로 이어져, 옛 홈페이지가 없어져도 그대로 볼 수 있습니다. 지금 홈 화면에는 소식 칸이 없어 ‘홈 노출’ 표시는 소식 칸을 다시 넣을 때 쓰입니다.',
         actions: '<button class="ad-btn ad-btn--line ad-btn--sm" type="button" data-act="news-monthly">' + icon('clock') + '진료안내 글 만들기</button><button class="ad-btn ad-btn--ink ad-btn--sm" type="button" data-act="news-new">' + icon('plus') + '새 글</button>' }) +
         AA.pubNote('news', '새 글을 쓰고 반영 요청을 보내면 홈페이지에 글 쪽이 새로 생깁니다. 사진이 들어갈 글은 카카오톡 방으로 사진을 함께 보내 주세요.') +
         '<div class="ad-tabs" role="group" aria-label="게시판으로 거르기" style="margin-top:14px">' + [{ id: '', name: '전체' }].concat(boards).map(function (b) {
@@ -419,16 +421,17 @@
           return '<button class="ad-tab" type="button" aria-pressed="' + (nu.board === b.id) + '" data-act="news-board" data-b="' + esc(b.id) + '">' + esc(b.name) + ' <span class="ad-tab__n">' + n + '</span></button>';
         }).join('') + '</div>' +
         '<div class="ad-table-wrap"><table class="ad-table ad-table--cards"><thead><tr><th>날짜</th><th>게시판</th><th>제목</th><th>홈 노출</th><th>공개</th><th><span class="ad-sr">보기</span></th></tr></thead><tbody>' +
-        list.map(function (x) {
+        shown.map(function (x) {
           return '<tr class="no-check"><td data-label="날짜" class="tnum nw">' + esc(AA.fmt.dot(x.date)) + '</td><td data-label="게시판" class="nw">' + esc(bname(x.board)) + '</td>' +
             '<td class="cell-head t-wrap" data-label="제목"><span class="t-strong">' + esc(x.title) + '</span>' + (x.added ? ' <span class="ad-badge ad-badge--plain">새 글</span>' : '') + (x.internal ? ' <span class="ad-badge ad-badge--spam">내부 글</span>' : '') + (x.summary ? '<br><span class="t-cell-sm">' + esc(x.summary.length > 70 ? x.summary.slice(0, 69) + '…' : x.summary) + '</span>' : '') + '</td>' +
             '<td data-label="홈 노출">' + (x.internal ? '<span class="muted" title="내부 글은 홈에 나가지 않습니다">—</span>' : AA.switchHtml({ label: x.home ? '노출' : '안 함', checked: x.home, change: 'news-home', data: ' data-id="' + esc(x.id) + '" aria-label="' + esc(x.title) + ' 홈 노출"' })) + '</td>' +
             '<td data-label="공개">' + AA.switchHtml({ label: x.hidden ? '숨김' : '공개', checked: !x.hidden, change: 'news-show', data: ' data-id="' + esc(x.id) + '" aria-label="' + esc(x.title) + ' 공개"' }) + '</td>' +
             '<td data-label="보기" class="nw">' + (x.path ? AA.siteLink(x.path, '글 보기') : x.href ? '<a class="ad-ext" href="' + esc(x.href) + '" target="_blank" rel="noopener">기사 보기<span class="ad-sr"> (새 창)</span>' + icon('ext', 'ad-ico--sm') + '</a>' : '<span class="muted">' + (x.added ? '반영 전' : '—') + '</span>') + '</td></tr>';
-        }).join('') + '</tbody></table></div>';
+        }).join('') + '</tbody></table></div>' + AA.pager('news-page', nu.pg, pages, list.length, list.length ? (nu.pg - 1) * P20 + 1 : 0, Math.min(list.length, nu.pg * P20));
     },
     on: {
-      'news-board': function (el) { nu.board = el.getAttribute('data-b'); AA.rerender(); },
+      'news-board': function (el) { nu.board = el.getAttribute('data-b'); nu.pg = 1; AA.rerender(); },
+      'news-page': function (el) { nu.pg = +el.getAttribute('data-v') || 1; AA.render({ silent: true }); var t = d.querySelector('.ad-tabs'); if (t) t.scrollIntoView({ block: 'start' }); },
       'news-home': function (el) { AA.patch(AA.KEYS.news, el.getAttribute('data-id'), { home: el.checked }); AA.rerender(); },
       'news-show': function (el) { AA.patch(AA.KEYS.news, el.getAttribute('data-id'), { hidden: !el.checked }); AA.rerender(); },
       'news-new': function () { openNews({}); },
@@ -464,7 +467,7 @@
   function openNews(x) {
     var boards = (AA.seed.news || {}).boards || [];
     AA.drawer.open({
-      eyebrow: '소식 게시판', title: x.title ? '진료안내 글' : '새 글', focus: '#nw-title',
+      eyebrow: '블로그', title: x.title ? '진료안내 글' : '새 글', focus: '#nw-title',
       html: '<div class="ad-form"><div class="ad-form-row"><label class="ad-field"><span class="ad-field__label">게시판</span><select class="ad-select" id="nw-board">' + boards.map(function (b) { return '<option value="' + esc(b.id) + '"' + (b.id === (x.board || 'news') ? ' selected' : '') + '>' + esc(b.name) + '</option>'; }).join('') + '</select></label>' +
         '<label class="ad-field"><span class="ad-field__label">게시일</span><input class="ad-input" id="nw-date" type="date" value="' + esc(x.date || AA.kst().ymd) + '"></label></div>' +
         '<label class="ad-field"><span class="ad-field__label">제목</span><input class="ad-input" id="nw-title" value="' + esc(x.title || '') + '" data-input="news-live"></label>' +
@@ -475,41 +478,4 @@
       foot: '<span class="ad-savebar__msg">저장한 뒤 반영 요청을 보내면 홈페이지에 나갑니다</span><button class="ad-btn ad-btn--line ad-btn--sm" type="button" data-act="drawer-close">취소</button><button class="ad-btn ad-btn--ink ad-btn--sm" type="button" data-act="news-save">올리기</button>',
     });
   }
-
-  // ════════════════════════════════════════════════════════════════════════
-  // 리뷰 활용 — 법률·의료광고 심의 검토 전 아이디어
-  //   환자가 쓴 리뷰 글은 공개 파일(JSON·HTML)에 싣지 않는다. 회원 공개·흐리게 가리기 미리보기도 두지 않는다
-  //   (새 사이트에는 회원 기능이 없고, 흐림 효과는 글을 HTML 에 그대로 남겨 검색·AI 로봇이 읽는다).
-  //   화면은 검토할 점과, 싣기로 정할 때 지킬 설계 조건만 보여 준다.
-  // ════════════════════════════════════════════════════════════════════════
-  AA.views.reviews = {
-    render: function () {
-      var H = AA.seed.hospital;
-      var risks = [
-        ['치료경험담 광고로 볼 소지', '환자가 쓴 후기를 병원 홈페이지에 싣는 것은 치료경험담 광고(의료법 제56조 제2항 제2호)로 볼 소지가 있습니다. 어디까지 허용되는지는 법률·의료광고 심의 검토로 정합니다.'],
-        ['로그인 공개도 같은 문제', '회원 가입이 누구에게나 열려 있으면 로그인한 회원에게만 보여도 불특정 다수에게 보이는 게시로 볼 소지가 큽니다. 새 사이트에는 회원 기능도 없습니다.'],
-        ['진료 분야별 모음', '임플란트·치아교정처럼 진료 분야별로 골라 모으면 치료 경험을 광고에 쓰는 것으로 읽힐 수 있습니다.'],
-        ['글을 쓴 사람의 권리', '리뷰 글의 저작권은 쓴 사람에게 있고, 옮겨 싣는 일은 네이버 플레이스 이용약관도 따라야 합니다.'],
-      ];
-      var rules = [
-        ['검토를 먼저 받습니다', '법률·의료광고 심의 검토를 마치기 전에는 사이트에 리뷰를 싣지 않습니다.'],
-        ['허락받은 글만 씁니다', '글을 쓴 사람과 플랫폼의 허락을 받은 글만 쓰고, 허락받은 날짜와 방법을 기록해 둡니다.'],
-        ['진료 분야 꼬리표를 붙이지 않습니다', '치료 결과를 말하는 글과 사진은 쓰지 않습니다.'],
-        ['로그인 확인은 서버에서 합니다', '공개 범위를 제한한다면 서버가 로그인을 확인한 뒤에만 글을 보냅니다. 로그인 전 화면의 HTML 에는 글을 넣지 않습니다(흐리게 가리기만 하면 검색·AI 로봇이 그대로 읽습니다).'],
-      ];
-      var li = function (x) { return '<li><span class="ad-idea__t">' + esc(x[0]) + '</span><span class="ad-idea__d">' + esc(x[1]) + '</span></li>'; };
-      return AA.head({ no: AA.no('reviews'), eyebrow: '콘텐츠 · 검토 전 아이디어', title: '리뷰 활용',
-        lead: '네이버 플레이스 리뷰를 홈페이지에서 활용하는 방법은 법률·의료광고 심의 검토 전 아이디어입니다. 검토를 마치기 전에는 사이트에 리뷰를 싣지 않으며, 이 화면에도 리뷰 글을 넣지 않았습니다.',
-        actions: '<a class="ad-btn ad-btn--line ad-btn--sm" href="' + esc(H.links.naverPlace) + '" target="_blank" rel="noopener">네이버 플레이스 열기<span class="ad-sr"> (새 창)</span></a>' }) +
-        '<div class="ad-grid ad-grid--even">' +
-        '<section class="ad-card" aria-labelledby="rv-risk-t"><h2 class="ad-card__title" id="rv-risk-t" style="margin-bottom:10px">먼저 검토할 점</h2><ol class="ad-idea">' + risks.map(li).join('') + '</ol></section>' +
-        '<section class="ad-card" aria-labelledby="rv-rule-t"><h2 class="ad-card__title" id="rv-rule-t" style="margin-bottom:10px">싣기로 정한다면 지킬 설계</h2><ol class="ad-idea">' + rules.map(li).join('') + '</ol></section>' +
-        '</div>' +
-        '<section class="ad-card ad-sec" aria-labelledby="rv-now-t"><h2 class="ad-card__title" id="rv-now-t" style="margin-bottom:10px">지금 사이트에서는</h2><ul class="ad-aeo">' +
-        '<li class="is-ok">' + icon('check') + '<span>리뷰 글 대신 진단 방법·진료 순서·담당 의료진처럼 병원이 확인한 사실로 진료를 설명합니다.</span></li>' +
-        '<li class="is-ok">' + icon('check') + '<span>리뷰 글은 싣지 않고, 푸터·진료시간 페이지의 ‘네이버 지도’ 링크로 네이버 플레이스에 연결만 합니다.</span></li>' +
-        '<li class="is-ok">' + icon('check') + '<span>상호·전화·주소·진료시간 글자는 <a class="ad-ext" href="#/hospital">병원 정보</a>에서 네이버 플레이스와 맞춥니다.</span></li>' +
-        '</ul></section>';
-    },
-  };
 })();
