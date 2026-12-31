@@ -1453,7 +1453,7 @@ A. 네. 부천 사과나무치과병원 비급여 진료비 표에서 미백(전
 - 주요 진료(병원이 정리한 진료과장별 진료 과목, 2026년 11월 기준): 청장년 투명교정(인비절라인, ODS), 전연령 장치교정(데이몬, 클리피), 수술교정, 소아 청소년 예방교정
 - 학력·수련: 서울대학교 치과대학 졸업; 청아치과병원 교정과 수련
 - 경력: 한림대학교 의과대학 치과학교실 교정과 외래교수 역임
-- 학회·연수·자격: 대한치과교정학회 정회원; 대한설측교정학회(KALO) 창립회원 및 종신회원; MEAW 교정연구회 정회원; DAMON USER GROUP 정회원; 투명 교정 (INVISALIGN, E-CLIGHER) CORSE 수료; MTA(MINI-TUBE APPLIANCE)PROSUMER
+- 학회·연수·자격: 대한치과교정학회 정회원; 대한설측교정학회(KALO) 창립회원 및 종신회원; MEAW 교정연구회 정회원; DAMON USER GROUP 정회원; 투명 교정 (INVISALIGN, E-CLIGNER) COURSE 수료; MTA(MINI-TUBE APPLIANCE)PROSUMER
 - 담당 진료: [치아교정 진료](https://kkwon91.github.io/appledental-demo/orthodontics/), [교정이 필요한 경우](https://kkwon91.github.io/appledental-demo/orthodontics/when-needed/), [교정 장치별 안내](https://kkwon91.github.io/appledental-demo/orthodontics/appliances/), [소아·청소년 교정](https://kkwon91.github.io/appledental-demo/orthodontics/kids-teens/), [성인·중년 교정](https://kkwon91.github.io/appledental-demo/orthodontics/adults/), [고난도 재교정](https://kkwon91.github.io/appledental-demo/orthodontics/retreatment/), [교정 중 관리·주의사항](https://kkwon91.github.io/appledental-demo/orthodontics/aftercare/)
 - 소개: https://kkwon91.github.io/appledental-demo/doctors/hong-heonpyo/
 
