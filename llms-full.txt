@@ -1122,7 +1122,7 @@ A. 사과나무치과병원은 원내 기공실과 3차원 CAD/CAM 밀링기 '�
 
 **Q. 일반진료 의료진 가운데 전문의는 몇 명인가요?**
 
-A. 보존과·보철과·통합진료과·치주과 의료진 8명 가운데 6명이 보건복지부 인증 전문의입니다. 치과보존과 전문의 1명, 치과보철과 전문의 2명, 통합치의학과 전문의 3명입니다. (2027년 1월 병원 안내 기준)
+A. 보존과·보철과·통합진료과·치주과 의료진 7명 가운데 6명이 보건복지부 인증 전문의입니다. 치과보존과 전문의 1명, 치과보철과 전문의 2명, 통합치의학과 전문의 3명입니다. (2027년 1월 병원 안내 기준)
 
 **Q. 4층 통합진료부 점심시간은 언제인가요?**
 
@@ -1471,7 +1471,6 @@ A. 네. 부천 사과나무치과병원 비급여 진료비 표에서 미백(전
 - 학력·수련: 서울대학교 치과대학 졸업; 서울대학교 치과병원 보철과 인턴/레지던트 수료; 서울대학원 치과보철학 석사, 박사
 - 경력: 전) 서울대학교 치과대학 외래교수; 전) 성균관대학교 외래교수
 - 학회·연수·자격: 대한치과보철학회 정회원
-- 담당 진료: [충치·보철 치료](https://kkwon91.github.io/appledental-demo/general/cavity-prosthetics/), [틀니 치료](https://kkwon91.github.io/appledental-demo/general/dentures/), [신경 치료](https://kkwon91.github.io/appledental-demo/general/root-canal/), [통합 진료](https://kkwon91.github.io/appledental-demo/general/)
 - 소개: https://kkwon91.github.io/appledental-demo/doctors/jeon-jinyoung/
 
 ### 정유진 — 교정과 과장
